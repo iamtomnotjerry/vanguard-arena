@@ -1,5 +1,6 @@
 using System;
 using VanguardArena.Core.Combat;
+using VanguardArena.Core.Meta;
 
 namespace VanguardArena.Runtime.Events
 {
@@ -9,6 +10,7 @@ namespace VanguardArena.Runtime.Events
         Playing,
         LevelUpDraft,
         Paused,
+        Victory,
         GameOver
     }
 
@@ -20,16 +22,28 @@ namespace VanguardArena.Runtime.Events
         public readonly int Xp;
         public readonly int XpToNext;
         public readonly float DashCooldown01;
+        public readonly float SkillECooldown01;
+        public readonly float Ultimate01;
+        public readonly float HasteRemaining;
+        public readonly float MightRemaining;
+        public readonly int ComboCount;
+        public readonly string StreakBanner;
         public readonly int Kills;
         public readonly int Score;
         public readonly int WaveNumber;
         public readonly string WaveTitle;
         public readonly float WaveRemaining;
+        public readonly string BossName;
+        public readonly float BossHp;
+        public readonly float BossMaxHp;
 
         public PlayerHudSnapshot(
             float hp, float maxHp, int level, int xp, int xpToNext,
-            float dashCooldown01, int kills, int score,
-            int waveNumber, string waveTitle, float waveRemaining)
+            float dashCooldown01, float skillECooldown01, float ultimate01,
+            float hasteRemaining, float mightRemaining,
+            int comboCount, string streakBanner, int kills, int score,
+            int waveNumber, string waveTitle, float waveRemaining,
+            string bossName, float bossHp, float bossMaxHp)
         {
             Hp = hp;
             MaxHp = maxHp;
@@ -37,11 +51,20 @@ namespace VanguardArena.Runtime.Events
             Xp = xp;
             XpToNext = xpToNext;
             DashCooldown01 = dashCooldown01;
+            SkillECooldown01 = skillECooldown01;
+            Ultimate01 = ultimate01;
+            HasteRemaining = hasteRemaining;
+            MightRemaining = mightRemaining;
+            ComboCount = comboCount;
+            StreakBanner = streakBanner;
             Kills = kills;
             Score = score;
             WaveNumber = waveNumber;
             WaveTitle = waveTitle;
             WaveRemaining = waveRemaining;
+            BossName = bossName;
+            BossHp = bossHp;
+            BossMaxHp = bossMaxHp;
         }
     }
 
@@ -111,7 +134,7 @@ namespace VanguardArena.Runtime.Events
     }
 
     /// <summary>
-    /// Decoupled typed C# event bus separating core gameplay simulation from uGUI HUD presentation.
+    /// Decoupled typed C# event bus separating core gameplay simulation from uGUI HUD & Live-Ops Hub.
     /// </summary>
     public sealed class GameEventBus
     {
@@ -120,11 +143,13 @@ namespace VanguardArena.Runtime.Events
         public event Action<TelemetrySnapshot> TelemetryUpdated;
         public event Action<UpgradeChoiceInfo[]> LevelUpChoicesReady;
         public event Action<DamagePopupEvent> DamageDealt;
+        public event Action<RunSummaryReward> RunSettled;
 
         public void PublishPhase(GamePhase phase) => PhaseChanged?.Invoke(phase);
         public void PublishHud(in PlayerHudSnapshot snapshot) => HudUpdated?.Invoke(snapshot);
         public void PublishTelemetry(in TelemetrySnapshot snapshot) => TelemetryUpdated?.Invoke(snapshot);
         public void PublishLevelUpChoices(UpgradeChoiceInfo[] choices) => LevelUpChoicesReady?.Invoke(choices);
         public void PublishDamageDealt(in DamagePopupEvent evt) => DamageDealt?.Invoke(evt);
+        public void PublishRunSettled(in RunSummaryReward reward) => RunSettled?.Invoke(reward);
     }
 }

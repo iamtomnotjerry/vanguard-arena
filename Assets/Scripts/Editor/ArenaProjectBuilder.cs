@@ -133,6 +133,10 @@ namespace VanguardArena.Editor
                 asset.Document = WaveConfigValidator.CreateDefaultDocument();
                 AssetDatabase.CreateAsset(asset, WaveAssetPath);
             }
+            else if (asset.Document == null || asset.Document.SchemaVersion < 2)
+            {
+                asset.Document = WaveConfigValidator.CreateDefaultDocument();
+            }
 
             EditorUtility.SetDirty(asset);
             return asset;

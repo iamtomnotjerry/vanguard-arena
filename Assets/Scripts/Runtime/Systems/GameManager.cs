@@ -4,6 +4,7 @@ using Unity.Profiling;
 using UnityEngine;
 using VanguardArena.Core.Combat;
 using VanguardArena.Core.Math;
+using VanguardArena.Core.Meta;
 using VanguardArena.Core.Pooling;
 using VanguardArena.Core.Spatial;
 using VanguardArena.Core.Waves;
@@ -16,8 +17,9 @@ using VanguardArena.Runtime.Rendering;
 namespace VanguardArena.Runtime.Systems
 {
     /// <summary>
-    /// Central simulation orchestrator pairing authentic Bang Bang 8-direction tanks, maps, audio, and explosions
-    /// with zero-GC ObjectPool<T>, SpatialHashGrid<T>, AStarPathfinder, and live engineering telemetry toggles.
+    /// Central simulation orchestrator combining Bang Bang 8-dir tanks + Sky Mavis Axie companions & Chimeras
+    /// with zero-GC ObjectPool<T>, SpatialHashGrid<T>, LOS + frame-budgeted AStarPathfinder, Combo/Ultimate loops,
+    /// and live engineering telemetry toggles.
     /// </summary>
     public sealed class GameManager : MonoBehaviour
     {
@@ -33,9 +35,11 @@ namespace VanguardArena.Runtime.Systems
         private readonly GameEventBus _eventBus = new GameEventBus();
         private readonly ProceduralSpriteLibrary _sprites = new ProceduralSpriteLibrary();
         private readonly BangBangAtlasLibrary _atlas = new BangBangAtlasLibrary();
+        private readonly PlayerProfileManager _profileManager = new PlayerProfileManager();
 
         private ArenaGridMap _arenaMap;
         private PlayerController _player;
+        private AxieCompanionController _companion;
         private ProceduralAudioLibrary _audio;
         private Camera _mainCamera;
 
@@ -73,21 +77,36 @@ namespace VanguardArena.Runtime.Systems
         private readonly UpgradeChoiceInfo[] _currentUpgradeChoices = new UpgradeChoiceInfo[3];
         private static readonly UpgradeChoiceInfo[] AllUpgradeDefs =
         {
-            new UpgradeChoiceInfo(UpgradeType.RapidFire, "Autoloader Mk.II", "+18% cannon fire rate"),
-            new UpgradeChoiceInfo(UpgradeType.MultiShot, "Twin-Barrel Mod", "+1 shell per volley"),
-            new UpgradeChoiceInfo(UpgradeType.PiercingRounds, "AP Tungsten Core", "+1 pierce, +12% damage"),
-            new UpgradeChoiceInfo(UpgradeType.HighVelocity, "Turbo Drive", "+0.9 speed, +0.6 magnet range"),
-            new UpgradeChoiceInfo(UpgradeType.VanguardArmor, "Reactive Plating", "+18 armor, +25 HP, repair 35"),
-            new UpgradeChoiceInfo(UpgradeType.OverchargeCrit, "Arc Overcharge", "+12% crit chance, +30% crit dmg")
+            new UpgradeChoiceInfo(UpgradeType.RapidFire, "Feather Rapid-Fire", "+18% cannon fire rate"),
+            new UpgradeChoiceInfo(UpgradeType.MultiShot, "Swarm Twin-Barrel", "+1 shell per volley"),
+            new UpgradeChoiceInfo(UpgradeType.PiercingRounds, "Beast Horn Pierce", "+1 pierce, +12% damage"),
+            new UpgradeChoiceInfo(UpgradeType.HighVelocity, "Aqua Turbo Drive", "+0.9 speed, +0.6 magnet"),
+            new UpgradeChoiceInfo(UpgradeType.VanguardArmor, "Plant Bark Plating", "+18 armor, +25 HP, heal 35"),
+            new UpgradeChoiceInfo(UpgradeType.OverchargeCrit, "Nut Crack Crit", "+12% crit chance, +30% crit dmg"),
+            new UpgradeChoiceInfo(UpgradeType.AxieOverdrive, "Axie Pet Overdrive", "Axie +32% speed, +1 bolt, +25% DMG"),
+            new UpgradeChoiceInfo(UpgradeType.ReactorCharge, "Lunacia Ult Core", "+35% Ult [Q] charge & +25% Ult DMG")
+        };
+
+        private static readonly string[] StressArchetypes =
+        {
+            "slime", "swarmer", "wolf", "stalker", "dryad", "treant", "brute"
         };
 
         private GamePhase _phase = GamePhase.Title;
         private int _nextSpatialEntityId = 1;
         private int _kills;
         private int _score;
+        private int _bossesKilledThisRun;
+        private int _activeStageIndex;
+        private bool _reviveUsedThisRun;
+        private bool _runSettled;
+        private ComboTracker _combo;
+        private string _activeBanner = string.Empty;
+        private float _bannerTimer;
+        private EnemyAgent _activeBoss;
+
         private float _hudEmitTimer;
         private float _telemetryEmitTimer;
-
         private float _cameraTrauma;
         private Vector3 _cameraAnchorPos = new Vector3(0f, 0f, -10f);
 
@@ -103,6 +122,20 @@ namespace VanguardArena.Runtime.Systems
         private ProfilerRecorder _gcAllocRecorder;
         private bool _hasProfilerRecorder;
 
+        public GameEventBus EventBus => _eventBus;
+        public PlayerController Player => _player;
+        public AxieCompanionController Companion => _companion;
+        public BangBangAtlasLibrary Atlas => _atlas;
+        public ArenaGridMap ArenaMap => _arenaMap;
+        public PlayerProfileManager ProfileManager => _profileManager;
+        public int ActiveStageIndex => _activeStageIndex;
+        public bool CanUseSponsorRevive => !_reviveUsedThisRun && _phase == GamePhase.GameOver;
+        public GamePhase CurrentPhase => _phase;
+        public bool PoolingEnabled => _poolingEnabled;
+        public bool SpatialGridEnabled => _spatialGridEnabled;
+        public bool DebugOverlayEnabled => _debugOverlayEnabled;
+        public bool IsAudioMuted => _audio != null && _audio.IsMuted;
+
         public bool TryConsumeRepathBudget()
         {
             if (_repathsThisFrame >= MaxRepathsPerFrame) return false;
@@ -110,25 +143,23 @@ namespace VanguardArena.Runtime.Systems
             return true;
         }
 
-        public GameEventBus EventBus => _eventBus;
-        public PlayerController Player => _player;
-        public BangBangAtlasLibrary Atlas => _atlas;
-        public ArenaGridMap ArenaMap => _arenaMap;
-        public GamePhase CurrentPhase => _phase;
-        public bool PoolingEnabled => _poolingEnabled;
-        public bool SpatialGridEnabled => _spatialGridEnabled;
-        public bool DebugOverlayEnabled => _debugOverlayEnabled;
-        public bool IsAudioMuted => _audio != null && _audio.IsMuted;
-
         private void Awake()
         {
             Application.targetFrameRate = 120;
             _atlas.LoadAll();
+            _profileManager.LoadOrCreate();
             LoadConfigsOrDefaults();
             SetupCamera();
             SetupWorldAndPools();
             SetupProfiler();
             _lastManagedBytes = GC.GetTotalMemory(false);
+
+            // Restore persisted player squad selection
+            PlayerProfileData p = _profileManager.Profile;
+            _activeStageIndex = Mathf.Clamp(p.SelectedStageIndex, 0, MetaProgressionService.Stages.Length - 1);
+            SelectPlayerTank((TankVisualKind)Mathf.Clamp(p.SelectedTankIndex, 0, 2));
+            SelectPlayerAxie((AxieCompanionKind)Mathf.Clamp(p.SelectedAxieIndex, 0, 3));
+            SelectBattlefieldMap(MetaProgressionService.Stages[_activeStageIndex].MapIndex);
         }
 
         private void Start()
@@ -177,21 +208,61 @@ namespace VanguardArena.Runtime.Systems
         public void SelectPlayerTank(TankVisualKind kind)
         {
             _player?.SelectTank(kind);
+            if (_profileManager.Profile != null)
+            {
+                _profileManager.SetSquadSelection(_activeStageIndex, (int)kind, (int)_player.SelectedAxie, _arenaMap.ActiveMapIndex);
+            }
+        }
+
+        public void SelectPlayerAxie(AxieCompanionKind kind)
+        {
+            _player?.SelectAxie(kind);
+            _companion?.SelectAxie(kind);
+            if (_profileManager.Profile != null)
+            {
+                _profileManager.SetSquadSelection(_activeStageIndex, (int)_player.SelectedTank, (int)kind, _arenaMap.ActiveMapIndex);
+            }
+        }
+
+        public void SelectCampaignStage(int stageIndex)
+        {
+            int idx = Mathf.Clamp(stageIndex, 0, MetaProgressionService.Stages.Length - 1);
+            if (!MetaProgressionService.IsStageUnlocked(_profileManager.Profile, idx)) return;
+            _activeStageIndex = idx;
+            int mapIdx = MetaProgressionService.Stages[idx].MapIndex;
+            _arenaMap?.LoadBattlefieldMap(mapIdx);
+            if (_profileManager.Profile != null)
+            {
+                _profileManager.SetSquadSelection(_activeStageIndex, (int)_player.SelectedTank, (int)_player.SelectedAxie, mapIdx);
+            }
         }
 
         public void SelectBattlefieldMap(int mapIndex)
         {
             _arenaMap?.LoadBattlefieldMap(mapIndex);
+            if (_profileManager.Profile != null && _player != null)
+            {
+                _profileManager.SetSquadSelection(_activeStageIndex, (int)_player.SelectedTank, (int)_player.SelectedAxie, mapIndex);
+            }
         }
 
         public void StartRun()
         {
             ClearActiveEntities();
             _arenaMap.ResetCratesForNewRun();
-            _player.ResetForNewRun();
+            _player.ResetForNewRun(_profileManager.CurrentBonuses);
+            _companion.ResetForNewRun();
             _waveDirector.Reset();
             _kills = 0;
             _score = 0;
+            _bossesKilledThisRun = 0;
+            _reviveUsedThisRun = false;
+            _runSettled = false;
+            _combo.Reset();
+            _activeBoss = null;
+            _activeBanner = string.Empty;
+            _bannerTimer = 0f;
+
             _enemyPool.ResetTelemetry();
             _projectilePool.ResetTelemetry();
             _enemyProjectilePool.ResetTelemetry();
@@ -203,6 +274,9 @@ namespace VanguardArena.Runtime.Systems
             _cameraAnchorPos = new Vector3(0f, 0f, -10f);
             _audio?.EnsureBgmPlaying();
 
+            StageDefinition st = MetaProgressionService.Stages[_activeStageIndex];
+            AnnounceBanner($"{st.Name.ToUpper()} ({st.Difficulty.ToUpper()}) — ENGAGE!", 2.4f);
+
             SetPhase(GamePhase.Playing);
             EmitHudSnapshot();
             EmitTelemetrySnapshot();
@@ -212,9 +286,30 @@ namespace VanguardArena.Runtime.Systems
 
         public void ReturnToHangar()
         {
+            if (_phase == GamePhase.Playing || _phase == GamePhase.Paused)
+            {
+                // Settle partial run rewards if the player killed enemies before retreating
+                if (!_runSettled && _kills > 0)
+                {
+                    _runSettled = true;
+                    _profileManager.SettleRun(_activeStageIndex, false, _kills, _score, _combo.BestCombo, _bossesKilledThisRun);
+                }
+            }
+
             ClearActiveEntities();
-            _player.ResetForNewRun();
+            _player.ResetForNewRun(_profileManager.CurrentBonuses);
+            _companion.ResetForNewRun();
             SetPhase(GamePhase.Title);
+        }
+
+        public void UseSponsorRevive()
+        {
+            if (!CanUseSponsorRevive) return;
+            _reviveUsedThisRun = true;
+            _runSettled = false;
+            _player.ReviveInPlace();
+            SetPhase(GamePhase.Playing);
+            EmitHudSnapshot();
         }
 
         public void TogglePause()
@@ -250,6 +345,13 @@ namespace VanguardArena.Runtime.Systems
 
         public void ForceTelemetryRefresh() => EmitTelemetrySnapshot();
 
+        public void AnnounceBanner(string text, float duration = 2.4f)
+        {
+            if (string.IsNullOrEmpty(text)) return;
+            _activeBanner = text;
+            _bannerTimer = duration;
+        }
+
         public void SpawnStressBatch(int count)
         {
             if (_phase != GamePhase.Playing) StartRun();
@@ -257,11 +359,20 @@ namespace VanguardArena.Runtime.Systems
             int clamped = Mathf.Clamp(count, 1, 250);
             for (int i = 0; i < clamped; i++)
             {
-                string id = (i % 7 == 0) ? "brute" : ((i % 3 == 0) ? "stalker" : "swarmer");
+                string id = StressArchetypes[i % StressArchetypes.Length];
                 SpawnEnemy(id, 1f, 1f);
             }
 
+            AnnounceBanner($"+{clamped} MIXED MECH & CHIMERA HORDE!");
             EmitTelemetrySnapshot();
+        }
+
+        public void SpawnBossNow()
+        {
+            if (_phase != GamePhase.Playing) StartRun();
+            string id = (_activeBoss != null && _activeBoss.IsAlive) ? "boss" : "werewolf_boss";
+            SpawnEnemy(id, 1f, 1f);
+            EmitHudSnapshot();
         }
 
         public void SelectUpgrade(int optionIndex)
@@ -275,10 +386,12 @@ namespace VanguardArena.Runtime.Systems
 
         public void TriggerLevelUpDraft()
         {
-            int[] indices = { 0, 1, 2, 3, 4, 5 };
+            int len = AllUpgradeDefs.Length;
+            int[] indices = new int[len];
+            for (int i = 0; i < len; i++) indices[i] = i;
             for (int i = 0; i < 3; i++)
             {
-                int swap = UnityEngine.Random.Range(i, indices.Length);
+                int swap = UnityEngine.Random.Range(i, len);
                 int tmp = indices[i];
                 indices[i] = indices[swap];
                 indices[swap] = tmp;
@@ -291,7 +404,25 @@ namespace VanguardArena.Runtime.Systems
 
         public void NotifyPlayerDied()
         {
+            if (!_runSettled)
+            {
+                _runSettled = true;
+                RunSummaryReward reward = _profileManager.SettleRun(_activeStageIndex, false, _kills, _score, _combo.BestCombo, _bossesKilledThisRun);
+                _eventBus.PublishRunSettled(in reward);
+            }
+
             SetPhase(GamePhase.GameOver);
+            EmitHudSnapshot();
+        }
+
+        private void TriggerStageVictory()
+        {
+            if (_runSettled) return;
+            _runSettled = true;
+            PlaySfx(SfxKind.LevelUp, 0.01f, 0.1f);
+            RunSummaryReward reward = _profileManager.SettleRun(_activeStageIndex, true, _kills, _score, _combo.BestCombo, _bossesKilledThisRun);
+            _eventBus.PublishRunSettled(in reward);
+            SetPhase(GamePhase.Victory);
             EmitHudSnapshot();
         }
 
@@ -308,9 +439,22 @@ namespace VanguardArena.Runtime.Systems
         public void NotifyDamageDealt(Vec2 pos, float damage, bool isCrit)
         {
             PlaySfx(isCrit ? SfxKind.Crit : SfxKind.Hit, 0.08f, 0.04f);
-            if (isCrit) AddCameraTrauma(0.14f);
+            if (isCrit) AddCameraTrauma(0.12f);
             var evt = new DamagePopupEvent(pos, damage, isCrit);
             _eventBus.PublishDamageDealt(in evt);
+        }
+
+        public void ApplyUltimateShockwave(Vec2 center, float radius, float damage, float knockback, float slowSeconds = 1.5f)
+        {
+            int hits = QueryEnemiesInRadius(center, radius, _queryScratch);
+            for (int i = 0; i < hits; i++)
+            {
+                EnemyAgent enemy = _queryScratch[i];
+                if (enemy == null || !enemy.IsAlive) continue;
+                Vec2 dir = enemy.Position - center;
+                Vec2 pushDir = dir.SqrMagnitude > 0.001f ? dir.Normalized : Vec2.Up;
+                enemy.ApplyHit(damage, 0.65f, _player.Stats.CritMultiplier, pushDir, slowDuration: slowSeconds, knockForce: knockback);
+            }
         }
 
         public EnemyAgent FindNearestEnemy(Vec2 origin, float maxRadius)
@@ -400,10 +544,27 @@ namespace VanguardArena.Runtime.Systems
         public void NotifyEnemyKilled(EnemyAgent enemy, Vec2 pos, int xpReward, int scoreReward, bool isBoss = false)
         {
             _kills++;
-            _score += scoreReward;
+            string streak = _combo.RegisterKill();
+            if (!string.IsNullOrEmpty(streak)) AnnounceBanner(streak, 2.0f);
+
+            _score += Mathf.RoundToInt(scoreReward * _combo.ScoreMultiplier);
+            _player?.AddUltimateCharge(isBoss ? 45f : 5.5f);
+
             _spatialGrid.Remove(enemy);
             SpawnXpGem(pos, xpReward);
-            if (isBoss) SpawnMedkitDrop(pos + new Vec2(0.55f, 0f));
+
+            if (isBoss)
+            {
+                _bossesKilledThisRun++;
+                if (ReferenceEquals(_activeBoss, enemy)) _activeBoss = null;
+                SpawnPotionDrop(pos + new Vec2(0.65f, 0f), LunaciaPotionKind.Health);
+                SpawnPotionDrop(pos + new Vec2(-0.65f, 0f), LunaciaPotionKind.Might);
+                AnnounceBanner("CHIMERA BOSS DEFEATED! +BONUS LOOT", 3.0f);
+            }
+            else if (UnityEngine.Random.value < 0.06f)
+            {
+                SpawnCrateLootDrop(pos);
+            }
 
             int idx = _activeEnemies.IndexOf(enemy);
             if (idx >= 0)
@@ -418,11 +579,12 @@ namespace VanguardArena.Runtime.Systems
 
         public void SpawnProjectile(
             Vec2 startPos, Vec2 dir, float speed, float damage,
-            int pierceCount, float critChance, float critMultiplier, BulletVisualKind bulletKind)
+            int pierceCount, float critChance, float critMultiplier,
+            BulletVisualKind bulletKind, Color? tint = null, float slowDuration = 0f)
         {
             ProjectileEntity proj = _poolingEnabled ? _projectilePool.Get() : CreateProjectileInstance();
             proj.gameObject.SetActive(true);
-            proj.Spawn(startPos, dir, speed, damage, pierceCount, critChance, critMultiplier, bulletKind);
+            proj.Spawn(startPos, dir, speed, damage, pierceCount, critChance, critMultiplier, bulletKind, tint ?? Color.white, slowDuration);
             _activeProjectiles.Add(proj);
         }
 
@@ -466,10 +628,19 @@ namespace VanguardArena.Runtime.Systems
             }
         }
 
+        public void SpawnDryadOrb(Vec2 origin, Vec2 dir, float speed, float damage)
+        {
+            PlaySfx(SfxKind.MagicCast, 0.10f, 0.12f);
+            EnemyProjectileEntity orb = _poolingEnabled ? _enemyProjectilePool.Get() : CreateEnemyProjectileInstance();
+            orb.gameObject.SetActive(true);
+            orb.Spawn(origin, dir, speed, damage, BulletVisualKind.DryadOrb, new Color(0.84f, 0.42f, 1.0f, 1f));
+            _activeEnemyProjectiles.Add(orb);
+        }
+
         public void SpawnBossRadialVolley(Vec2 origin, int count, float speed, float damage)
         {
             PlaySfx(SfxKind.BossVolley, 0.04f, 0.1f);
-            AddCameraTrauma(0.30f);
+            AddCameraTrauma(0.32f);
             float step = (Mathf.PI * 2f) / Mathf.Max(1, count);
             float offset = UnityEngine.Random.Range(0f, step);
             for (int i = 0; i < count; i++)
@@ -478,16 +649,49 @@ namespace VanguardArena.Runtime.Systems
                 var dir = new Vec2(Mathf.Cos(a), Mathf.Sin(a));
                 EnemyProjectileEntity orb = _poolingEnabled ? _enemyProjectilePool.Get() : CreateEnemyProjectileInstance();
                 orb.gameObject.SetActive(true);
-                orb.Spawn(origin + (dir * 0.95f), dir, speed, damage);
+                orb.Spawn(origin + (dir * 0.95f), dir, speed, damage, BulletVisualKind.CryoBolt, new Color(1.0f, 0.45f, 0.65f, 1f));
                 _activeEnemyProjectiles.Add(orb);
             }
         }
 
-        public void SpawnMedkitDrop(Vec2 position)
+        public void SpawnBossMinions(Vec2 bossPos, string archetypeId, int count)
+        {
+            if (!_archetypeLookup.TryGetValue(archetypeId, out EnemyArchetypeData arch)) return;
+            for (int i = 0; i < count; i++)
+            {
+                float a = i * (Mathf.PI * 2f / Mathf.Max(1, count));
+                Vec2 p = _arenaMap.ResolveMovementCollision(bossPos + new Vec2(Mathf.Cos(a) * 1.8f, Mathf.Sin(a) * 1.8f), arch.Radius);
+                EnemyAgent minion = _poolingEnabled ? _enemyPool.Get() : CreateEnemyInstance();
+                minion.gameObject.SetActive(true);
+                minion.Spawn(arch, p, 1.15f, 1.05f);
+                _activeEnemies.Add(minion);
+                _spatialGrid.Insert(minion);
+            }
+        }
+
+        public void SpawnCrateLootDrop(Vec2 position)
+        {
+            LunaciaPotionKind kind;
+            if (_player != null && _player.Stats.CurrentHp < _player.Stats.MaxHp * 0.72f)
+            {
+                kind = LunaciaPotionKind.Health;
+            }
+            else
+            {
+                int r = UnityEngine.Random.Range(0, 4);
+                kind = r == 0 ? LunaciaPotionKind.Haste
+                    : (r == 1 ? LunaciaPotionKind.Might
+                    : (r == 2 ? LunaciaPotionKind.Energy : LunaciaPotionKind.Health));
+            }
+
+            SpawnPotionDrop(position, kind);
+        }
+
+        public void SpawnPotionDrop(Vec2 position, LunaciaPotionKind kind)
         {
             XpGemEntity pickup = _poolingEnabled ? _xpGemPool.Get() : CreateXpGemInstance();
             pickup.gameObject.SetActive(true);
-            pickup.Spawn(position, 0, isMedkit: true);
+            pickup.Spawn(position, 0, kind);
             _activeXpGems.Add(pickup);
         }
 
@@ -495,37 +699,65 @@ namespace VanguardArena.Runtime.Systems
         {
             XpGemEntity gem = _poolingEnabled ? _xpGemPool.Get() : CreateXpGemInstance();
             gem.gameObject.SetActive(true);
-            gem.Spawn(position, xpValue, isMedkit: false);
+            gem.Spawn(position, xpValue, LunaciaPotionKind.None);
             _activeXpGems.Add(gem);
         }
 
         private void SpawnEnemy(string archetypeId, float hpMult, float speedMult)
         {
-            if (!_archetypeLookup.TryGetValue(archetypeId ?? "swarmer", out EnemyArchetypeData archetype))
+            if (!_archetypeLookup.TryGetValue(archetypeId ?? "slime", out EnemyArchetypeData archetype))
             {
                 archetype = _activeWaveDoc.Archetypes[0];
             }
 
-            Vec2 spawnPos = _arenaMap.SamplePerimeterSpawnPoint(archetype.Radius);
+            Vec2 spawnPos = (archetype.Shape == EnemyShapeKind.WerewolfBoss || archetype.Shape == EnemyShapeKind.OctagonBoss)
+                ? _arenaMap.ResolveMovementCollision(new Vec2(_player != null && _player.Position.X >= 0f ? -7.5f : 7.5f, 1.2f), archetype.Radius)
+                : _arenaMap.SamplePerimeterSpawnPoint(archetype.Radius);
             EnemyAgent enemy = _poolingEnabled ? _enemyPool.Get() : CreateEnemyInstance();
             enemy.gameObject.SetActive(true);
             enemy.Spawn(archetype, spawnPos, hpMult, speedMult);
 
             _activeEnemies.Add(enemy);
             _spatialGrid.Insert(enemy);
+
+            if (enemy.IsBoss)
+            {
+                _activeBoss = enemy;
+                AnnounceBanner($"BOSS WARNING: {enemy.DisplayName}!", 3.5f);
+                PlaySfx(SfxKind.BossVolley, 0.02f, 0.1f);
+                AddCameraTrauma(0.40f);
+            }
         }
 
         private void TickSimulation(float dt)
         {
             _repathsThisFrame = 0;
+            _combo.Tick(dt);
+            if (_bannerTimer > 0f)
+            {
+                _bannerTimer = Mathf.Max(0f, _bannerTimer - dt);
+                if (_bannerTimer <= 0f) _activeBanner = string.Empty;
+            }
+
             _arenaMap.TickCrates(dt);
             _player.TickPlaying(dt);
+            _companion.TickCompanion(dt);
 
-            _waveDirector.Tick(dt, _spawnBuffer);
+            StageDefinition st = MetaProgressionService.Stages[_activeStageIndex];
+            bool waveAdvanced = _waveDirector.Tick(dt, _spawnBuffer);
             for (int i = 0; i < _spawnBuffer.Count; i++)
             {
                 SpawnInstruction inst = _spawnBuffer[i];
-                SpawnEnemy(inst.ArchetypeId, inst.HpMultiplier, inst.SpeedMultiplier);
+                SpawnEnemy(inst.ArchetypeId, inst.HpMultiplier * st.HpScale, inst.SpeedMultiplier * st.SpeedScale);
+            }
+
+            if (waveAdvanced && st.WavesToClear > 0 && _waveDirector.DisplayWaveNumber > st.WavesToClear)
+            {
+                if (_activeBoss == null || !_activeBoss.IsAlive)
+                {
+                    TriggerStageVictory();
+                    return;
+                }
             }
 
             for (int i = _activeEnemies.Count - 1; i >= 0; i--)
@@ -628,6 +860,7 @@ namespace VanguardArena.Runtime.Systems
             else if (Input.GetKeyDown(KeyCode.P)) TogglePooling();
             else if (Input.GetKeyDown(KeyCode.H)) ToggleSpatialGrid();
             else if (Input.GetKeyDown(KeyCode.T)) SpawnStressBatch(100);
+            else if (Input.GetKeyDown(KeyCode.B)) SpawnBossNow();
             else if (Input.GetKeyDown(KeyCode.M)) ToggleAudioMute();
             else if (Input.GetKeyDown(KeyCode.F)) _player?.ToggleAimMode();
             else if (_phase == GamePhase.LevelUpDraft)
@@ -679,7 +912,7 @@ namespace VanguardArena.Runtime.Systems
             if (_balanceConfig == null) _balanceConfig = ScriptableObject.CreateInstance<ArenaBalanceSO>();
 
             if (_waveConfig == null) _waveConfig = Resources.Load<WaveConfigSO>("WaveConfig");
-            _activeWaveDoc = _waveConfig != null && _waveConfig.Document != null && _waveConfig.Document.Waves.Count > 0
+            _activeWaveDoc = _waveConfig != null && _waveConfig.Document != null && _waveConfig.Document.SchemaVersion >= 2 && _waveConfig.Document.Waves.Count > 0
                 ? _waveConfig.Document
                 : WaveConfigValidator.CreateDefaultDocument();
 
@@ -814,6 +1047,10 @@ namespace VanguardArena.Runtime.Systems
             var playerGo = new GameObject("VanguardTankPlayer");
             _player = playerGo.AddComponent<PlayerController>();
             _player.Initialize(this, _arenaMap, _atlas, _sprites);
+
+            var axieGo = new GameObject("AxieCompanionWingman");
+            _companion = axieGo.AddComponent<AxieCompanionController>();
+            _companion.Initialize(this, _player, _atlas, _sprites);
         }
 
         private void SetupProfiler()
@@ -833,7 +1070,7 @@ namespace VanguardArena.Runtime.Systems
 
         private EnemyAgent CreateEnemyInstance()
         {
-            var go = new GameObject($"EnemyTank_{_nextSpatialEntityId}");
+            var go = new GameObject($"EnemyUnit_{_nextSpatialEntityId}");
             go.transform.SetParent(_enemiesRoot, false);
             var agent = go.AddComponent<EnemyAgent>();
             agent.InitializeVisuals(this, _arenaMap, _atlas, _sprites, _nextSpatialEntityId++);
@@ -873,7 +1110,7 @@ namespace VanguardArena.Runtime.Systems
 
         private EnemyProjectileEntity CreateEnemyProjectileInstance()
         {
-            var go = new GameObject("BossOrb");
+            var go = new GameObject("EnemyOrb");
             go.transform.SetParent(_projectilesRoot, false);
             var orb = go.AddComponent<EnemyProjectileEntity>();
             orb.InitializeVisuals(_arenaMap, _atlas, _sprites);
@@ -913,6 +1150,7 @@ namespace VanguardArena.Runtime.Systems
         {
             for (int i = _activeEnemies.Count - 1; i >= 0; i--) { _spatialGrid.Remove(_activeEnemies[i]); ReleaseEnemy(_activeEnemies[i]); }
             _activeEnemies.Clear();
+            _activeBoss = null;
             for (int i = _activeProjectiles.Count - 1; i >= 0; i--) ReleaseProjectile(_activeProjectiles[i]);
             _activeProjectiles.Clear();
             for (int i = _activeXpGems.Count - 1; i >= 0; i--) ReleaseXpGem(_activeXpGems[i]);
@@ -936,10 +1174,16 @@ namespace VanguardArena.Runtime.Systems
         private void EmitHudSnapshot()
         {
             if (_player == null || _waveDirector == null) return;
+            bool hasBoss = _activeBoss != null && _activeBoss.IsAlive;
             var snapshot = new PlayerHudSnapshot(
                 _player.Stats.CurrentHp, _player.Stats.MaxHp, _player.Level, _player.Xp, _player.XpToNext,
-                _player.DashCooldown01, _kills, _score,
-                _waveDirector.DisplayWaveNumber, _waveDirector.CurrentWaveTitle, _waveDirector.WaveRemaining);
+                _player.DashCooldown01, _player.SkillECooldown01, _player.Ultimate01,
+                _player.ActiveBuffs.HasteRemaining, _player.ActiveBuffs.MightRemaining,
+                _combo.Count, _activeBanner, _kills, _score,
+                _waveDirector.DisplayWaveNumber, _waveDirector.CurrentWaveTitle, _waveDirector.WaveRemaining,
+                hasBoss ? _activeBoss.DisplayName : string.Empty,
+                hasBoss ? _activeBoss.CurrentHp : 0f,
+                hasBoss ? _activeBoss.MaxHp : 0f);
             _eventBus.PublishHud(in snapshot);
         }
 

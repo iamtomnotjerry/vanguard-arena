@@ -7,7 +7,8 @@ using VanguardArena.Runtime.Systems;
 namespace VanguardArena.Runtime.Entities
 {
     /// <summary>
-    /// Pooled Bang Bang projectile rendering authentic shells/missiles/buns, damaging both enemies and destructible crates.
+    /// Pooled projectile supporting Bang Bang shells/missiles/buns AND Sky Mavis Axie companion bolts
+    /// (with optional Cryo slow-on-hit) damaging both enemies and destructible crates.
     /// </summary>
     public sealed class ProjectileEntity : MonoBehaviour
     {
@@ -27,6 +28,7 @@ namespace VanguardArena.Runtime.Entities
         private int _pierceRemaining;
         private float _critChance;
         private float _critMultiplier;
+        private float _slowDuration;
         private float _lifetime;
         private bool _spinVisual;
 
@@ -50,7 +52,9 @@ namespace VanguardArena.Runtime.Entities
             int pierceCount,
             float critChance,
             float critMultiplier,
-            BulletVisualKind bulletKind)
+            BulletVisualKind bulletKind,
+            Color tint,
+            float slowDuration = 0f)
         {
             _position = startPos;
             _direction = direction.Normalized;
@@ -59,6 +63,7 @@ namespace VanguardArena.Runtime.Entities
             _pierceRemaining = Mathf.Max(1, pierceCount);
             _critChance = critChance;
             _critMultiplier = critMultiplier;
+            _slowDuration = slowDuration;
             _lifetime = MaxLifetime;
             _hitEnemyIds.Clear();
 
@@ -66,17 +71,18 @@ namespace VanguardArena.Runtime.Entities
             if (spr != null)
             {
                 _renderer.sprite = spr;
-                _renderer.color = Color.white;
+                _renderer.color = tint;
             }
 
             _spinVisual = bulletKind == BulletVisualKind.SteamedBun || bulletKind == BulletVisualKind.PlasmaShell;
-            float scale = bulletKind == BulletVisualKind.ArtilleryMissile ? 0.92f : 0.85f;
+            float scale = bulletKind == BulletVisualKind.ArtilleryMissile ? 0.92f
+                : (bulletKind == BulletVisualKind.AxieBolt ? 0.72f : 0.85f);
             transform.localScale = new Vector3(scale, scale, 1f);
             transform.position = new Vector3(_position.X, _position.Y, 0f);
 
             float angleDeg = Mathf.Atan2(_direction.Y, _direction.X) * Mathf.Rad2Deg;
-            // Bang Bang vertical sprites point UP (+Y), so rotate -90 deg
-            transform.rotation = Quaternion.Euler(0f, 0f, angleDeg - 90f);
+            float offset = bulletKind == BulletVisualKind.AxieBolt ? 0f : -90f;
+            transform.rotation = Quaternion.Euler(0f, 0f, angleDeg + offset);
         }
 
         public bool TickProjectile(float dt, List<EnemyAgent> sharedQueryBuffer)
@@ -93,7 +99,7 @@ namespace VanguardArena.Runtime.Entities
 
             if (_map.IsPointBlocked(_position, 0.08f))
             {
-                _game.SpawnExplosion(_position, 0.52f);
+                _game.SpawnExplosion(_position, 0.50f);
                 return false;
             }
 
@@ -102,11 +108,11 @@ namespace VanguardArena.Runtime.Entities
                 if (crateDestroyed)
                 {
                     _game.SpawnExplosion(cratePos, 1.05f);
-                    _game.SpawnMedkitDrop(cratePos);
+                    _game.SpawnCrateLootDrop(cratePos);
                 }
                 else
                 {
-                    _game.SpawnExplosion(_position, 0.48f);
+                    _game.SpawnExplosion(_position, 0.45f);
                 }
 
                 return false;
@@ -118,8 +124,8 @@ namespace VanguardArena.Runtime.Entities
                 EnemyAgent enemy = sharedQueryBuffer[i];
                 if (enemy == null || !enemy.IsAlive || !_hitEnemyIds.Add(enemy.SpatialId)) continue;
 
-                enemy.ApplyHit(_damage, _critChance, _critMultiplier, _direction);
-                _game.SpawnExplosion(_position, 0.56f);
+                enemy.ApplyHit(_damage, _critChance, _critMultiplier, _direction, _slowDuration);
+                _game.SpawnExplosion(_position, 0.54f);
                 _pierceRemaining--;
                 if (_pierceRemaining <= 0) return false;
             }
@@ -129,7 +135,8 @@ namespace VanguardArena.Runtime.Entities
     }
 
     /// <summary>
-    /// Pooled pickup entity supporting both XP Crystals and Bang Bang Medkits (heals +30 HP).
+    /// Pooled pickup entity supporting XP Crystals and all 4 Sky Mavis Lunacia Potions
+    /// (Health, Haste, Might, Energy) with magnetic pull toward the player.
     /// </summary>
     public sealed class XpGemEntity : MonoBehaviour
     {
@@ -138,7 +145,7 @@ namespace VanguardArena.Runtime.Entities
         private BangBangAtlasLibrary _atlas;
         private Vec2 _position;
         private int _xpValue;
-        private bool _isMedkit;
+        private LunaciaPotionKind _potionKind;
         private float _age;
 
         public void InitializeVisuals(BangBangAtlasLibrary atlas, ProceduralSpriteLibrary procedural)
@@ -150,18 +157,18 @@ namespace VanguardArena.Runtime.Entities
             _renderer.sortingOrder = 4;
         }
 
-        public void Spawn(Vec2 position, int xpValue, bool isMedkit = false)
+        public void Spawn(Vec2 position, int xpValue, LunaciaPotionKind potionKind = LunaciaPotionKind.None)
         {
             _position = position;
             _xpValue = xpValue;
-            _isMedkit = isMedkit;
+            _potionKind = potionKind;
             _age = 0f;
 
-            if (isMedkit && _atlas != null && _atlas.MedkitSprite != null)
+            if (potionKind != LunaciaPotionKind.None && _atlas != null)
             {
-                _renderer.sprite = _atlas.MedkitSprite;
+                _renderer.sprite = _atlas.GetPotion(potionKind);
                 _renderer.color = Color.white;
-                transform.localScale = new Vector3(0.75f, 0.75f, 1f);
+                transform.localScale = new Vector3(0.92f, 0.92f, 1f);
             }
             else
             {
@@ -184,11 +191,11 @@ namespace VanguardArena.Runtime.Entities
 
             Vec2 toPlayer = player.Position - _position;
             float distSq = toPlayer.SqrMagnitude;
-            float pickupR = _isMedkit ? 2.6f : player.Stats.PickupRadius;
+            float pickupR = _potionKind != LunaciaPotionKind.None ? 3.1f : player.Stats.PickupRadius;
 
-            if (distSq <= 0.72f * 0.72f)
+            if (distSq <= 0.78f * 0.78f)
             {
-                if (_isMedkit) player.Heal(30f);
+                if (_potionKind != LunaciaPotionKind.None) player.ApplyLunaciaPotion(_potionKind);
                 else player.AddXp(_xpValue);
                 return false;
             }

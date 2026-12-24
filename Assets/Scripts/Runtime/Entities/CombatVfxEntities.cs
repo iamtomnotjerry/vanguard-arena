@@ -16,6 +16,8 @@ namespace VanguardArena.Runtime.Entities
 
         private SpriteRenderer _renderer;
         private ArenaGridMap _map;
+        private BangBangAtlasLibrary _atlas;
+        private ProceduralSpriteLibrary _sprites;
         private Vec2 _position;
         private Vec2 _velocity;
         private float _damage;
@@ -24,24 +26,38 @@ namespace VanguardArena.Runtime.Entities
         public void InitializeVisuals(ArenaGridMap map, BangBangAtlasLibrary atlas, ProceduralSpriteLibrary sprites)
         {
             _map = map;
+            _atlas = atlas;
+            _sprites = sprites;
             _renderer = GetComponent<SpriteRenderer>();
             if (_renderer == null) _renderer = gameObject.AddComponent<SpriteRenderer>();
-            Sprite cryo = atlas != null ? atlas.GetBullet(BulletVisualKind.CryoBolt) : null;
-            _renderer.sprite = cryo != null ? cryo : sprites.RingPulseSprite;
-            _renderer.color = cryo != null ? new Color(1.0f, 0.55f, 0.72f, 1f) : new Color(1.0f, 0.24f, 0.56f, 1f);
             _renderer.sortingOrder = 11;
             transform.localScale = new Vector3(0.95f, 0.95f, 1f);
         }
 
-        public void Spawn(Vec2 origin, Vec2 direction, float speed, float damage)
+        public void Spawn(
+            Vec2 origin,
+            Vec2 direction,
+            float speed,
+            float damage,
+            BulletVisualKind visualKind = BulletVisualKind.CryoBolt,
+            Color? tintOverride = null)
         {
             _position = origin;
             _velocity = direction.Normalized * speed;
             _damage = damage;
             _lifetime = MaxLifetime;
+
+            Sprite spr = _atlas != null ? _atlas.GetBullet(visualKind) : null;
+            _renderer.sprite = spr != null ? spr : _sprites.RingPulseSprite;
+            _renderer.color = tintOverride ?? (visualKind == BulletVisualKind.DryadOrb
+                ? new Color(0.84f, 0.42f, 1.0f, 1f)
+                : new Color(1.0f, 0.50f, 0.68f, 1f));
+            float scale = visualKind == BulletVisualKind.DryadOrb ? 0.78f : 0.95f;
+            transform.localScale = new Vector3(scale, scale, 1f);
+
             transform.position = new Vector3(_position.X, _position.Y, 0f);
             float deg = Mathf.Atan2(direction.Y, direction.X) * Mathf.Rad2Deg;
-            transform.rotation = Quaternion.Euler(0f, 0f, deg - 90f);
+            transform.rotation = Quaternion.Euler(0f, 0f, deg - (visualKind == BulletVisualKind.DryadOrb ? 0f : 90f));
         }
 
         public bool TickProjectile(float dt, PlayerController player)

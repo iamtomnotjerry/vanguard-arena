@@ -9,7 +9,9 @@ namespace VanguardArena.Core.Combat
         PiercingRounds,
         HighVelocity,
         VanguardArmor,
-        OverchargeCrit
+        OverchargeCrit,
+        AxieOverdrive,
+        ReactorCharge
     }
 
     public readonly struct DamageResult
@@ -25,7 +27,7 @@ namespace VanguardArena.Core.Combat
     }
 
     /// <summary>
-    /// Mutable runtime stat block for player combat upgrades.
+    /// Mutable runtime stat block for player combat + Axie companion upgrades.
     /// </summary>
     public struct PlayerCombatStats
     {
@@ -40,6 +42,11 @@ namespace VanguardArena.Core.Combat
         public float CritChance;
         public float CritMultiplier;
         public float PickupRadius;
+        public float PetDamageMultiplier;
+        public float PetFireRateMultiplier;
+        public int PetExtraBolts;
+        public float UltimateChargeRate;
+        public float UltimateDamageMultiplier;
 
         public static PlayerCombatStats CreateDefault() => new PlayerCombatStats
         {
@@ -53,7 +60,12 @@ namespace VanguardArena.Core.Combat
             PierceCount = 1,
             CritChance = 0.15f,
             CritMultiplier = 1.75f,
-            PickupRadius = 2.8f
+            PickupRadius = 2.8f,
+            PetDamageMultiplier = 1.0f,
+            PetFireRateMultiplier = 1.0f,
+            PetExtraBolts = 0,
+            UltimateChargeRate = 1.0f,
+            UltimateDamageMultiplier = 1.0f
         };
 
         public void ApplyUpgrade(UpgradeType upgrade)
@@ -84,7 +96,144 @@ namespace VanguardArena.Core.Combat
                     CritMultiplier += 0.30f;
                     BaseDamage *= 1.10f;
                     break;
+                case UpgradeType.AxieOverdrive:
+                    PetFireRateMultiplier = System.Math.Min(3.0f, PetFireRateMultiplier * 1.32f);
+                    PetDamageMultiplier = System.Math.Min(3.5f, PetDamageMultiplier * 1.25f);
+                    PetExtraBolts = System.Math.Min(4, PetExtraBolts + 1);
+                    break;
+                case UpgradeType.ReactorCharge:
+                    UltimateChargeRate = System.Math.Min(3.0f, UltimateChargeRate + 0.35f);
+                    UltimateDamageMultiplier = System.Math.Min(3.0f, UltimateDamageMultiplier + 0.25f);
+                    break;
             }
+        }
+    }
+
+    /// <summary>
+    /// Zero-GC kill combo & streak banner tracker driving score multipliers and combat feedback.
+    /// </summary>
+    public struct ComboTracker
+    {
+        private const float ComboWindowSeconds = 3.2f;
+
+        public int Count { get; private set; }
+        public int BestCombo { get; private set; }
+        public float TimeRemaining { get; private set; }
+
+        public float ScoreMultiplier
+        {
+            get
+            {
+                if (Count >= 20) return 3.0f;
+                if (Count >= 10) return 2.2f;
+                if (Count >= 5) return 1.6f;
+                if (Count >= 2) return 1.25f;
+                return 1.0f;
+            }
+        }
+
+        public void Reset()
+        {
+            Count = 0;
+            BestCombo = 0;
+            TimeRemaining = 0f;
+        }
+
+        public string RegisterKill()
+        {
+            Count++;
+            if (Count > BestCombo) BestCombo = Count;
+            TimeRemaining = ComboWindowSeconds;
+
+            switch (Count)
+            {
+                case 3: return "TRIPLE KILL!";
+                case 5: return "RAMPAGE! 5x";
+                case 10: return "UNSTOPPABLE! 10x";
+                case 20: return "GODLIKE! 20x";
+                case 35: return "LUNACIA LEGEND! 35x";
+                default: return null;
+            }
+        }
+
+        public void Tick(float dt)
+        {
+            if (Count <= 0) return;
+            TimeRemaining -= dt;
+            if (TimeRemaining <= 0f)
+            {
+                Count = 0;
+                TimeRemaining = 0f;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Zero-GC active Ultimate [Q] charge meter (0..100).
+    /// </summary>
+    public struct UltimateMeter
+    {
+        public const float MaxCharge = 100f;
+
+        public float Charge { get; private set; }
+        public bool IsReady => Charge >= MaxCharge;
+        public float Normalized01 => System.Math.Clamp(Charge / MaxCharge, 0f, 1f);
+
+        public void Reset(float initialCharge = 35f)
+        {
+            Charge = System.Math.Clamp(initialCharge, 0f, MaxCharge);
+        }
+
+        public void AddCharge(float amount)
+        {
+            if (amount <= 0f) return;
+            Charge = System.Math.Min(MaxCharge, Charge + amount);
+        }
+
+        public bool TryConsume()
+        {
+            if (!IsReady) return false;
+            Charge = 0f;
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// Zero-GC Lunacia Potion buff timers (Haste & Might) applied cleanly on top of base stats.
+    /// </summary>
+    public struct BuffTimers
+    {
+        public float HasteRemaining { get; private set; }
+        public float MightRemaining { get; private set; }
+
+        public bool HasHaste => HasteRemaining > 0f;
+        public bool HasMight => MightRemaining > 0f;
+
+        public float MoveSpeedMultiplier => HasHaste ? 1.35f : 1.0f;
+        public float FireRateMultiplier => HasHaste ? 1.38f : 1.0f;
+        public float DamageMultiplier => HasMight ? 1.50f : 1.0f;
+        public float BonusCritChance => HasMight ? 0.40f : 0.0f;
+
+        public void Reset()
+        {
+            HasteRemaining = 0f;
+            MightRemaining = 0f;
+        }
+
+        public void ApplyHaste(float duration)
+        {
+            HasteRemaining = System.Math.Max(HasteRemaining, duration);
+        }
+
+        public void ApplyMight(float duration)
+        {
+            MightRemaining = System.Math.Max(MightRemaining, duration);
+        }
+
+        public void Tick(float dt)
+        {
+            if (HasteRemaining > 0f) HasteRemaining = System.Math.Max(0f, HasteRemaining - dt);
+            if (MightRemaining > 0f) MightRemaining = System.Math.Max(0f, MightRemaining - dt);
         }
     }
 

@@ -5,10 +5,15 @@ namespace VanguardArena.Core.Waves
 {
     public enum EnemyShapeKind
     {
-        TriangleSwarmer = 0,
-        DiamondStalker = 1,
-        HexagonBrute = 2,
-        OctagonBoss = 3
+        TriangleSwarmer = 0, // Bang Bang Flying-Wing Scout
+        DiamondStalker = 1,  // Bang Bang Panda Po Striker
+        HexagonBrute = 2,    // Bang Bang Cobalt Steel Brute
+        OctagonBoss = 3,     // Sky Mavis Bear Dad Titan Boss
+        ChimeraSlime = 4,    // Sky Mavis Chimera Slime Swarmer
+        ChimeraWolf = 5,     // Sky Mavis Alpha Wolf Stalker
+        ChimeraDryad = 6,    // Sky Mavis Dryad Arcane Mage (Ranged AI!)
+        ChimeraTreant = 7,   // Sky Mavis Treant Fighter Bruiser
+        WerewolfBoss = 8     // Sky Mavis Werewolf Alpha Boss
     }
 
     [Serializable]
@@ -40,8 +45,8 @@ namespace VanguardArena.Core.Waves
     public sealed class WaveDefinitionData
     {
         public int WaveNumber = 1;
-        public string Title = "Wave 1 - Perimeter Probe";
-        public float DurationSeconds = 30f;
+        public string Title = "Wave 1 - Lunacia Breach";
+        public float DurationSeconds = 26f;
         public float HpMultiplier = 1.0f;
         public float SpeedMultiplier = 1.0f;
         public List<WaveSpawnGroupData> Groups = new List<WaveSpawnGroupData>();
@@ -50,7 +55,7 @@ namespace VanguardArena.Core.Waves
     [Serializable]
     public sealed class WaveConfigDocument
     {
-        public int SchemaVersion = 1;
+        public int SchemaVersion = 2;
         public List<EnemyArchetypeData> Archetypes = new List<EnemyArchetypeData>();
         public List<WaveDefinitionData> Waves = new List<WaveDefinitionData>();
     }
@@ -201,62 +206,132 @@ namespace VanguardArena.Core.Waves
         {
             return new WaveConfigDocument
             {
-                SchemaVersion = 1,
+                SchemaVersion = 2,
                 Archetypes = new List<EnemyArchetypeData>
                 {
                     new EnemyArchetypeData
                     {
-                        Id = "swarmer",
-                        DisplayName = "Swarmer",
-                        MaxHp = 32f,
-                        MoveSpeed = 3.5f,
-                        ContactDamage = 7f,
+                        Id = "slime",
+                        DisplayName = "Chimera Slime",
+                        MaxHp = 26f,
+                        MoveSpeed = 3.9f,
+                        ContactDamage = 6f,
                         Armor = 0f,
-                        Radius = 0.40f,
-                        XpReward = 10,
+                        Radius = 0.38f,
+                        XpReward = 9,
+                        ScoreReward = 20,
+                        Shape = EnemyShapeKind.ChimeraSlime,
+                        ColorHex = "#84CC16"
+                    },
+                    new EnemyArchetypeData
+                    {
+                        Id = "swarmer",
+                        DisplayName = "Flying-Wing Scout",
+                        MaxHp = 34f,
+                        MoveSpeed = 3.6f,
+                        ContactDamage = 7f,
+                        Armor = 2f,
+                        Radius = 0.42f,
+                        XpReward = 11,
                         ScoreReward = 25,
                         Shape = EnemyShapeKind.TriangleSwarmer,
                         ColorHex = "#FF5A5F"
                     },
                     new EnemyArchetypeData
                     {
-                        Id = "stalker",
-                        DisplayName = "Stalker",
-                        MaxHp = 52f,
-                        MoveSpeed = 4.6f,
+                        Id = "wolf",
+                        DisplayName = "Alpha Chimera Wolf",
+                        MaxHp = 48f,
+                        MoveSpeed = 5.0f,
                         ContactDamage = 11f,
-                        Armor = 8f,
-                        Radius = 0.44f,
+                        Armor = 6f,
+                        Radius = 0.46f,
                         XpReward = 16,
                         ScoreReward = 45,
+                        Shape = EnemyShapeKind.ChimeraWolf,
+                        ColorHex = "#F59E0B"
+                    },
+                    new EnemyArchetypeData
+                    {
+                        Id = "stalker",
+                        DisplayName = "Panda Po Striker",
+                        MaxHp = 58f,
+                        MoveSpeed = 4.2f,
+                        ContactDamage = 12f,
+                        Armor = 10f,
+                        Radius = 0.46f,
+                        XpReward = 18,
+                        ScoreReward = 50,
                         Shape = EnemyShapeKind.DiamondStalker,
                         ColorHex = "#FF9F1C"
                     },
                     new EnemyArchetypeData
                     {
-                        Id = "brute",
-                        DisplayName = "Armored Brute",
-                        MaxHp = 150f,
-                        MoveSpeed = 2.3f,
-                        ContactDamage = 18f,
-                        Armor = 35f,
+                        Id = "dryad",
+                        DisplayName = "Dryad Arcane Mage",
+                        MaxHp = 64f,
+                        MoveSpeed = 3.2f,
+                        ContactDamage = 13f,
+                        Armor = 10f,
+                        Radius = 0.48f,
+                        XpReward = 24,
+                        ScoreReward = 65,
+                        Shape = EnemyShapeKind.ChimeraDryad,
+                        ColorHex = "#A855F7"
+                    },
+                    new EnemyArchetypeData
+                    {
+                        Id = "treant",
+                        DisplayName = "Treant Guardian",
+                        MaxHp = 135f,
+                        MoveSpeed = 2.4f,
+                        ContactDamage = 16f,
+                        Armor = 30f,
                         Radius = 0.62f,
-                        XpReward = 35,
-                        ScoreReward = 90,
+                        XpReward = 34,
+                        ScoreReward = 85,
+                        Shape = EnemyShapeKind.ChimeraTreant,
+                        ColorHex = "#22C55E"
+                    },
+                    new EnemyArchetypeData
+                    {
+                        Id = "brute",
+                        DisplayName = "War-Machine Brute",
+                        MaxHp = 160f,
+                        MoveSpeed = 2.5f,
+                        ContactDamage = 18f,
+                        Armor = 36f,
+                        Radius = 0.64f,
+                        XpReward = 38,
+                        ScoreReward = 95,
                         Shape = EnemyShapeKind.HexagonBrute,
-                        ColorHex = "#B565FF"
+                        ColorHex = "#38BDF8"
+                    },
+                    new EnemyArchetypeData
+                    {
+                        Id = "werewolf_boss",
+                        DisplayName = "WEREWOLF ALPHA — CHIMERA BOSS",
+                        MaxHp = 560f,
+                        MoveSpeed = 3.2f,
+                        ContactDamage = 22f,
+                        Armor = 35f,
+                        Radius = 0.90f,
+                        XpReward = 120,
+                        ScoreReward = 450,
+                        Shape = EnemyShapeKind.WerewolfBoss,
+                        ColorHex = "#EC4899"
                     },
                     new EnemyArchetypeData
                     {
                         Id = "boss",
-                        DisplayName = "Dreadnought Boss",
-                        MaxHp = 680f,
+                        DisplayName = "BEAR DAD TITAN — CHIMERA OVERLORD",
+                        MaxHp = 880f,
                         MoveSpeed = 2.6f,
-                        ContactDamage = 26f,
-                        Armor = 45f,
-                        Radius = 0.95f,
-                        XpReward = 140,
-                        ScoreReward = 500,
+                        ContactDamage = 28f,
+                        Armor = 48f,
+                        Radius = 1.02f,
+                        XpReward = 180,
+                        ScoreReward = 700,
                         Shape = EnemyShapeKind.OctagonBoss,
                         ColorHex = "#FF2E93"
                     }
@@ -266,57 +341,76 @@ namespace VanguardArena.Core.Waves
                     new WaveDefinitionData
                     {
                         WaveNumber = 1,
-                        Title = "Wave 1 - Perimeter Probe",
-                        DurationSeconds = 28f,
+                        Title = "Wave 1 - Lunacia Breach",
+                        DurationSeconds = 26f,
                         HpMultiplier = 1.0f,
                         SpeedMultiplier = 1.0f,
                         Groups = new List<WaveSpawnGroupData>
                         {
-                            new WaveSpawnGroupData { ArchetypeId = "swarmer", Count = 32, SpawnInterval = 0.72f, StartDelay = 0.5f },
-                            new WaveSpawnGroupData { ArchetypeId = "stalker", Count = 6, SpawnInterval = 2.8f, StartDelay = 10f }
+                            new WaveSpawnGroupData { ArchetypeId = "slime", Count = 24, SpawnInterval = 0.85f, StartDelay = 0.4f },
+                            new WaveSpawnGroupData { ArchetypeId = "swarmer", Count = 14, SpawnInterval = 1.55f, StartDelay = 2.0f },
+                            new WaveSpawnGroupData { ArchetypeId = "wolf", Count = 6, SpawnInterval = 3.0f, StartDelay = 8.0f }
                         }
                     },
                     new WaveDefinitionData
                     {
                         WaveNumber = 2,
-                        Title = "Wave 2 - Flank Pressure",
-                        DurationSeconds = 34f,
-                        HpMultiplier = 1.18f,
-                        SpeedMultiplier = 1.06f,
+                        Title = "Wave 2 - Arcane Woods",
+                        DurationSeconds = 30f,
+                        HpMultiplier = 1.15f,
+                        SpeedMultiplier = 1.05f,
                         Groups = new List<WaveSpawnGroupData>
                         {
-                            new WaveSpawnGroupData { ArchetypeId = "swarmer", Count = 50, SpawnInterval = 0.52f, StartDelay = 0.4f },
-                            new WaveSpawnGroupData { ArchetypeId = "stalker", Count = 16, SpawnInterval = 1.6f, StartDelay = 5f },
-                            new WaveSpawnGroupData { ArchetypeId = "brute", Count = 5, SpawnInterval = 5.0f, StartDelay = 9f }
+                            new WaveSpawnGroupData { ArchetypeId = "slime", Count = 28, SpawnInterval = 0.72f, StartDelay = 0.4f },
+                            new WaveSpawnGroupData { ArchetypeId = "dryad", Count = 8, SpawnInterval = 3.1f, StartDelay = 3.0f },
+                            new WaveSpawnGroupData { ArchetypeId = "wolf", Count = 12, SpawnInterval = 2.0f, StartDelay = 4.0f },
+                            new WaveSpawnGroupData { ArchetypeId = "stalker", Count = 8, SpawnInterval = 2.8f, StartDelay = 6.0f }
                         }
                     },
                     new WaveDefinitionData
                     {
                         WaveNumber = 3,
-                        Title = "Wave 3 - Armored Siege",
-                        DurationSeconds = 40f,
-                        HpMultiplier = 1.38f,
-                        SpeedMultiplier = 1.12f,
+                        Title = "Wave 3 - Werewolf Alpha",
+                        DurationSeconds = 34f,
+                        HpMultiplier = 1.28f,
+                        SpeedMultiplier = 1.10f,
                         Groups = new List<WaveSpawnGroupData>
                         {
-                            new WaveSpawnGroupData { ArchetypeId = "swarmer", Count = 75, SpawnInterval = 0.40f, StartDelay = 0.3f },
-                            new WaveSpawnGroupData { ArchetypeId = "stalker", Count = 24, SpawnInterval = 1.25f, StartDelay = 4f },
-                            new WaveSpawnGroupData { ArchetypeId = "brute", Count = 12, SpawnInterval = 2.8f, StartDelay = 6f }
+                            new WaveSpawnGroupData { ArchetypeId = "werewolf_boss", Count = 1, SpawnInterval = 1.0f, StartDelay = 1.5f },
+                            new WaveSpawnGroupData { ArchetypeId = "wolf", Count = 18, SpawnInterval = 1.5f, StartDelay = 1.0f },
+                            new WaveSpawnGroupData { ArchetypeId = "dryad", Count = 10, SpawnInterval = 2.6f, StartDelay = 4.0f },
+                            new WaveSpawnGroupData { ArchetypeId = "treant", Count = 6, SpawnInterval = 4.5f, StartDelay = 6.0f }
                         }
                     },
                     new WaveDefinitionData
                     {
                         WaveNumber = 4,
-                        Title = "Wave 4 - Dreadnought Assault",
-                        DurationSeconds = 45f,
-                        HpMultiplier = 1.60f,
+                        Title = "Wave 4 - Iron & Thorn",
+                        DurationSeconds = 36f,
+                        HpMultiplier = 1.44f,
+                        SpeedMultiplier = 1.14f,
+                        Groups = new List<WaveSpawnGroupData>
+                        {
+                            new WaveSpawnGroupData { ArchetypeId = "swarmer", Count = 38, SpawnInterval = 0.65f, StartDelay = 0.4f },
+                            new WaveSpawnGroupData { ArchetypeId = "dryad", Count = 14, SpawnInterval = 2.1f, StartDelay = 2.0f },
+                            new WaveSpawnGroupData { ArchetypeId = "treant", Count = 10, SpawnInterval = 3.0f, StartDelay = 4.0f },
+                            new WaveSpawnGroupData { ArchetypeId = "brute", Count = 10, SpawnInterval = 3.1f, StartDelay = 5.0f }
+                        }
+                    },
+                    new WaveDefinitionData
+                    {
+                        WaveNumber = 5,
+                        Title = "Wave 5 - Bear Dad Titan",
+                        DurationSeconds = 42f,
+                        HpMultiplier = 1.62f,
                         SpeedMultiplier = 1.18f,
                         Groups = new List<WaveSpawnGroupData>
                         {
-                            new WaveSpawnGroupData { ArchetypeId = "boss", Count = 1, SpawnInterval = 1.0f, StartDelay = 2f },
-                            new WaveSpawnGroupData { ArchetypeId = "swarmer", Count = 95, SpawnInterval = 0.34f, StartDelay = 0.5f },
-                            new WaveSpawnGroupData { ArchetypeId = "stalker", Count = 30, SpawnInterval = 1.1f, StartDelay = 5f },
-                            new WaveSpawnGroupData { ArchetypeId = "brute", Count = 14, SpawnInterval = 2.5f, StartDelay = 8f }
+                            new WaveSpawnGroupData { ArchetypeId = "boss", Count = 1, SpawnInterval = 1.0f, StartDelay = 2.0f },
+                            new WaveSpawnGroupData { ArchetypeId = "slime", Count = 44, SpawnInterval = 0.62f, StartDelay = 0.5f },
+                            new WaveSpawnGroupData { ArchetypeId = "dryad", Count = 14, SpawnInterval = 2.4f, StartDelay = 4.0f },
+                            new WaveSpawnGroupData { ArchetypeId = "brute", Count = 12, SpawnInterval = 2.8f, StartDelay = 6.0f },
+                            new WaveSpawnGroupData { ArchetypeId = "werewolf_boss", Count = 1, SpawnInterval = 1.0f, StartDelay = 20.0f }
                         }
                     }
                 }

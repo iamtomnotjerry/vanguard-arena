@@ -12,7 +12,12 @@ namespace VanguardArena.Runtime.Audio
         Dash,
         LevelUp,
         PlayerHurt,
-        BossVolley
+        BossVolley,
+        UltNova,
+        UltLaser,
+        MagicCast,
+        FrostHit,
+        BuffPickup
     }
 
     /// <summary>
@@ -67,6 +72,11 @@ namespace VanguardArena.Runtime.Audio
             _clips[(int)SfxKind.LevelUp] = BuildArpeggioClip("sfx_lvl", 0.34f, new[] { 523.25f, 659.25f, 783.99f, 1046.5f }, 0.25f);
             _clips[(int)SfxKind.PlayerHurt] = BuildSweepClip("sfx_hurt", 0.18f, 175f, 62f, 0.30f, true);
             _clips[(int)SfxKind.BossVolley] = LoadOrFallback("Audio/sfx_boss_explode", () => BuildSweepClip("sfx_boss", 0.22f, 320f, 95f, 0.26f, false));
+            _clips[(int)SfxKind.UltNova] = LoadOrFallback("Audio/sfx_ult_nova", () => BuildSweepClip("sfx_ult_nova", 0.35f, 240f, 45f, 0.34f, true));
+            _clips[(int)SfxKind.UltLaser] = LoadOrFallback("Audio/sfx_ult_laser", () => BuildSweepClip("sfx_ult_laser", 0.22f, 980f, 260f, 0.26f, false));
+            _clips[(int)SfxKind.MagicCast] = LoadOrFallback("Audio/sfx_magic_cast", () => BuildDualToneClip("sfx_magic", 0.14f, 540f, 810f, 0.18f));
+            _clips[(int)SfxKind.FrostHit] = LoadOrFallback("Audio/sfx_frost_hit", () => BuildDualToneClip("sfx_frost", 0.12f, 1120f, 1580f, 0.16f));
+            _clips[(int)SfxKind.BuffPickup] = LoadOrFallback("Audio/sfx_buff_pickup", () => BuildArpeggioClip("sfx_buff", 0.26f, new[] { 587.33f, 783.99f, 1174.66f }, 0.22f));
         }
 
         public void EnsureBgmPlaying()

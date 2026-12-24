@@ -13,122 +13,215 @@ MonoBehaviour:
   m_Name: WaveConfig
   m_EditorClassIdentifier: VanguardArena.Runtime:VanguardArena.Runtime.Data:WaveConfigSO
   Document:
-    SchemaVersion: 1
+    SchemaVersion: 2
     Archetypes:
-    - Id: swarmer
-      DisplayName: Swarmer
-      MaxHp: 32
-      MoveSpeed: 3.5
-      ContactDamage: 7
+    - Id: slime
+      DisplayName: Chimera Slime
+      MaxHp: 26
+      MoveSpeed: 3.9
+      ContactDamage: 6
       Armor: 0
-      Radius: 0.4
-      XpReward: 10
+      Radius: 0.38
+      XpReward: 9
+      ScoreReward: 20
+      Shape: 4
+      ColorHex: '#84CC16'
+    - Id: swarmer
+      DisplayName: Flying-Wing Scout
+      MaxHp: 34
+      MoveSpeed: 3.6
+      ContactDamage: 7
+      Armor: 2
+      Radius: 0.42
+      XpReward: 11
       ScoreReward: 25
       Shape: 0
       ColorHex: '#FF5A5F'
-    - Id: stalker
-      DisplayName: Stalker
-      MaxHp: 52
-      MoveSpeed: 4.6
+    - Id: wolf
+      DisplayName: Alpha Chimera Wolf
+      MaxHp: 48
+      MoveSpeed: 5
       ContactDamage: 11
-      Armor: 8
-      Radius: 0.44
+      Armor: 6
+      Radius: 0.46
       XpReward: 16
       ScoreReward: 45
+      Shape: 5
+      ColorHex: '#F59E0B'
+    - Id: stalker
+      DisplayName: Panda Po Striker
+      MaxHp: 58
+      MoveSpeed: 4.2
+      ContactDamage: 12
+      Armor: 10
+      Radius: 0.46
+      XpReward: 18
+      ScoreReward: 50
       Shape: 1
       ColorHex: '#FF9F1C'
-    - Id: brute
-      DisplayName: Armored Brute
-      MaxHp: 150
-      MoveSpeed: 2.3
-      ContactDamage: 18
-      Armor: 35
+    - Id: dryad
+      DisplayName: Dryad Arcane Mage
+      MaxHp: 64
+      MoveSpeed: 3.2
+      ContactDamage: 13
+      Armor: 10
+      Radius: 0.48
+      XpReward: 24
+      ScoreReward: 65
+      Shape: 6
+      ColorHex: '#A855F7'
+    - Id: treant
+      DisplayName: Treant Guardian
+      MaxHp: 135
+      MoveSpeed: 2.4
+      ContactDamage: 16
+      Armor: 30
       Radius: 0.62
-      XpReward: 35
-      ScoreReward: 90
+      XpReward: 34
+      ScoreReward: 85
+      Shape: 7
+      ColorHex: '#22C55E'
+    - Id: brute
+      DisplayName: War-Machine Brute
+      MaxHp: 160
+      MoveSpeed: 2.5
+      ContactDamage: 18
+      Armor: 36
+      Radius: 0.64
+      XpReward: 38
+      ScoreReward: 95
       Shape: 2
-      ColorHex: '#B565FF'
+      ColorHex: '#38BDF8'
+    - Id: werewolf_boss
+      DisplayName: "WEREWOLF ALPHA \u2014 CHIMERA BOSS"
+      MaxHp: 560
+      MoveSpeed: 3.2
+      ContactDamage: 22
+      Armor: 35
+      Radius: 0.9
+      XpReward: 120
+      ScoreReward: 450
+      Shape: 8
+      ColorHex: '#EC4899'
     - Id: boss
-      DisplayName: Dreadnought Boss
-      MaxHp: 680
+      DisplayName: "BEAR DAD TITAN \u2014 CHIMERA OVERLORD"
+      MaxHp: 880
       MoveSpeed: 2.6
-      ContactDamage: 26
-      Armor: 45
-      Radius: 0.95
-      XpReward: 140
-      ScoreReward: 500
+      ContactDamage: 28
+      Armor: 48
+      Radius: 1.02
+      XpReward: 180
+      ScoreReward: 700
       Shape: 3
       ColorHex: '#FF2E93'
     Waves:
     - WaveNumber: 1
-      Title: Wave 1 - Perimeter Probe
-      DurationSeconds: 28
+      Title: Wave 1 - Lunacia Breach
+      DurationSeconds: 26
       HpMultiplier: 1
       SpeedMultiplier: 1
       Groups:
-      - ArchetypeId: swarmer
-        Count: 32
-        SpawnInterval: 0.72
-        StartDelay: 0.5
-      - ArchetypeId: stalker
-        Count: 6
-        SpawnInterval: 2.8
-        StartDelay: 10
-    - WaveNumber: 2
-      Title: Wave 2 - Flank Pressure
-      DurationSeconds: 34
-      HpMultiplier: 1.18
-      SpeedMultiplier: 1.06
-      Groups:
-      - ArchetypeId: swarmer
-        Count: 50
-        SpawnInterval: 0.52
-        StartDelay: 0.4
-      - ArchetypeId: stalker
-        Count: 16
-        SpawnInterval: 1.6
-        StartDelay: 5
-      - ArchetypeId: brute
-        Count: 5
-        SpawnInterval: 5
-        StartDelay: 9
-    - WaveNumber: 3
-      Title: Wave 3 - Armored Siege
-      DurationSeconds: 40
-      HpMultiplier: 1.38
-      SpeedMultiplier: 1.12
-      Groups:
-      - ArchetypeId: swarmer
-        Count: 75
-        SpawnInterval: 0.4
-        StartDelay: 0.3
-      - ArchetypeId: stalker
+      - ArchetypeId: slime
         Count: 24
-        SpawnInterval: 1.25
-        StartDelay: 4
-      - ArchetypeId: brute
+        SpawnInterval: 0.85
+        StartDelay: 0.4
+      - ArchetypeId: swarmer
+        Count: 14
+        SpawnInterval: 1.55
+        StartDelay: 2
+      - ArchetypeId: wolf
+        Count: 6
+        SpawnInterval: 3
+        StartDelay: 8
+    - WaveNumber: 2
+      Title: Wave 2 - Arcane Woods
+      DurationSeconds: 30
+      HpMultiplier: 1.15
+      SpeedMultiplier: 1.05
+      Groups:
+      - ArchetypeId: slime
+        Count: 28
+        SpawnInterval: 0.72
+        StartDelay: 0.4
+      - ArchetypeId: dryad
+        Count: 8
+        SpawnInterval: 3.1
+        StartDelay: 3
+      - ArchetypeId: wolf
         Count: 12
+        SpawnInterval: 2
+        StartDelay: 4
+      - ArchetypeId: stalker
+        Count: 8
         SpawnInterval: 2.8
         StartDelay: 6
+    - WaveNumber: 3
+      Title: Wave 3 - Werewolf Alpha
+      DurationSeconds: 34
+      HpMultiplier: 1.28
+      SpeedMultiplier: 1.1
+      Groups:
+      - ArchetypeId: werewolf_boss
+        Count: 1
+        SpawnInterval: 1
+        StartDelay: 1.5
+      - ArchetypeId: wolf
+        Count: 18
+        SpawnInterval: 1.5
+        StartDelay: 1
+      - ArchetypeId: dryad
+        Count: 10
+        SpawnInterval: 2.6
+        StartDelay: 4
+      - ArchetypeId: treant
+        Count: 6
+        SpawnInterval: 4.5
+        StartDelay: 6
     - WaveNumber: 4
-      Title: Wave 4 - Dreadnought Assault
-      DurationSeconds: 45
-      HpMultiplier: 1.6
+      Title: Wave 4 - Iron & Thorn
+      DurationSeconds: 36
+      HpMultiplier: 1.44
+      SpeedMultiplier: 1.14
+      Groups:
+      - ArchetypeId: swarmer
+        Count: 38
+        SpawnInterval: 0.65
+        StartDelay: 0.4
+      - ArchetypeId: dryad
+        Count: 14
+        SpawnInterval: 2.1
+        StartDelay: 2
+      - ArchetypeId: treant
+        Count: 10
+        SpawnInterval: 3
+        StartDelay: 4
+      - ArchetypeId: brute
+        Count: 10
+        SpawnInterval: 3.1
+        StartDelay: 5
+    - WaveNumber: 5
+      Title: Wave 5 - Bear Dad Titan
+      DurationSeconds: 42
+      HpMultiplier: 1.62
       SpeedMultiplier: 1.18
       Groups:
       - ArchetypeId: boss
         Count: 1
         SpawnInterval: 1
         StartDelay: 2
-      - ArchetypeId: swarmer
-        Count: 95
-        SpawnInterval: 0.34
+      - ArchetypeId: slime
+        Count: 44
+        SpawnInterval: 0.62
         StartDelay: 0.5
-      - ArchetypeId: stalker
-        Count: 30
-        SpawnInterval: 1.1
-        StartDelay: 5
-      - ArchetypeId: brute
+      - ArchetypeId: dryad
         Count: 14
-        SpawnInterval: 2.5
-        StartDelay: 8
+        SpawnInterval: 2.4
+        StartDelay: 4
+      - ArchetypeId: brute
+        Count: 12
+        SpawnInterval: 2.8
+        StartDelay: 6
+      - ArchetypeId: werewolf_boss
+        Count: 1
+        SpawnInterval: 1
+        StartDelay: 20

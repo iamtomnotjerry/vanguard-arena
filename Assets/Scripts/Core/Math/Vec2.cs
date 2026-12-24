@@ -60,6 +60,7 @@ namespace VanguardArena.Core.Math
 
         public static Vec2 operator +(Vec2 a, Vec2 b) => new Vec2(a.X + b.X, a.Y + b.Y);
         public static Vec2 operator -(Vec2 a, Vec2 b) => new Vec2(a.X - b.X, a.Y - b.Y);
+        public static Vec2 operator -(Vec2 a) => new Vec2(-a.X, -a.Y);
         public static Vec2 operator *(Vec2 a, float s) => new Vec2(a.X * s, a.Y * s);
         public static Vec2 operator *(float s, Vec2 a) => new Vec2(a.X * s, a.Y * s);
         public static Vec2 operator /(Vec2 a, float s) => new Vec2(a.X / s, a.Y / s);

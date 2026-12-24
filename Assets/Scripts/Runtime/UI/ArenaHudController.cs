@@ -3,17 +3,19 @@ using System.Text;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
+using VanguardArena.Core.Meta;
 using VanguardArena.Core.Pooling;
 using VanguardArena.Runtime.Entities;
 using VanguardArena.Runtime.Events;
-using VanguardArena.Runtime.Rendering;
 using VanguardArena.Runtime.Systems;
 
 namespace VanguardArena.Runtime.UI
 {
     /// <summary>
-    /// Decoupled uGUI HUD featuring a Bang Bang Tank Hangar & Map Selector launch screen,
-    /// clean combat vitals, pooled zero-GC floating damage popups, and a collapsible [F1] Engineering Telemetry drawer.
+    /// Decoupled zero-GC combat uGUI HUD hosting the 5-Tab LiveOpsHubController,
+    /// bottom-center 3-Skill Action Hotbar ([SPACE] Boost, [E] Axie Skill, [Q] Ultimate),
+    /// dedicated Boss HP Bar, illustrated Axie Level-Up cards, Post-Run Loot Summary + Sponsor Revive,
+    /// and the collapsible [F1] Engineering Profiler drawer.
     /// </summary>
     public sealed class ArenaHudController : MonoBehaviour
     {
@@ -27,18 +29,37 @@ namespace VanguardArena.Runtime.UI
         private ObjectPool<FloatingDamageItem> _damagePopupPool;
         private readonly List<FloatingDamageItem> _activePopups = new List<FloatingDamageItem>(64);
 
-        // Top-left combat vitals
+        private LiveOpsHubController _hub;
+
+        // Top-left combat vitals + Buff badge
         private GameObject _vitalsPanel;
         private Image _hpFill;
         private Text _hpText;
         private Image _xpFill;
         private Text _levelText;
-        private Image _dashFill;
+        private GameObject _buffBadgeObj;
+        private Text _buffBadgeText;
 
-        // Top-center wave header
+        // Top-center wave header + combo + streak toast
         private GameObject _wavePanel;
         private Text _waveTitleText;
         private Text _scoreText;
+        private GameObject _bannerPanel;
+        private Text _bannerText;
+
+        // Bottom-center Active 3-Skill Action Hotbar ([SPACE], [E], [Q])
+        private GameObject _skillBarPanel;
+        private Image _skillDashFill;
+        private Text _skillDashText;
+        private Image _skillEFill;
+        private Text _skillEText;
+        private Image _skillQFill;
+        private Text _skillQText;
+
+        // Boss HP Bar (above Skill Bar)
+        private GameObject _bossBarPanel;
+        private Image _bossHpFill;
+        private Text _bossTitleText;
 
         // Top-right compact pill + expandable Engineering Telemetry drawer
         private GameObject _telemetryPill;
@@ -57,30 +78,31 @@ namespace VanguardArena.Runtime.UI
         private int _lastXpInt = -1;
         private int _lastXpNextInt = -1;
         private int _lastLevelInt = -1;
+        private int _lastSkillEPct = -1;
+        private int _lastUltPct = -1;
+        private int _lastHasteSec = -1;
+        private int _lastMightSec = -1;
         private int _lastWaveSec = -1;
         private string _lastWaveTitle;
         private int _lastKills = -1;
         private int _lastScore = -1;
+        private int _lastCombo = -1;
+        private string _lastBanner;
+        private int _lastBossHpInt = -1;
+        private string _lastBossName;
 
-        // Hangar / Tank Select + Map Select highlights
-        private readonly Image[] _tankCardBgs = new Image[3];
-        private readonly Outline[] _tankCardOutlines = new Outline[3];
-        private readonly Image[] _mapBtnBgs = new Image[2];
-        private readonly Outline[] _mapBtnOutlines = new Outline[2];
-        private int _selectedTankIdx;
-        private int _selectedMapIdx;
-
-        // Center modals
-        private GameObject _titleModal;
+        // Center combat modals
         private GameObject _levelUpModal;
         private GameObject _pauseModal;
-        private GameObject _gameOverModal;
-        private Text _gameOverSummaryText;
+        private GameObject _resultModal;
+        private Text _resultHeaderText;
+        private Text _resultSummaryText;
+        private Image _resultGearIcon;
+        private Text _resultGearText;
+        private GameObject _reviveBtnObj;
+        private readonly Image[] _upgradeCardArt = new Image[3];
         private readonly Text[] _upgradeTitles = new Text[3];
         private readonly Text[] _upgradeDescs = new Text[3];
-
-        private static readonly Color CardIdle = new Color(0.10f, 0.14f, 0.22f, 0.96f);
-        private static readonly Color CardSelected = new Color(0.14f, 0.36f, 0.56f, 0.98f);
 
         private void Awake()
         {
@@ -100,7 +122,6 @@ namespace VanguardArena.Runtime.UI
 
             EnsureEventSystem();
             BuildCanvasHierarchy();
-            RefreshHangarSelections();
             HandlePhaseChanged(_gameManager != null ? _gameManager.CurrentPhase : GamePhase.Title);
         }
 
@@ -112,6 +133,7 @@ namespace VanguardArena.Runtime.UI
             _gameManager.EventBus.TelemetryUpdated += HandleTelemetryUpdated;
             _gameManager.EventBus.LevelUpChoicesReady += HandleLevelUpChoices;
             _gameManager.EventBus.DamageDealt += HandleDamageDealt;
+            _gameManager.EventBus.RunSettled += HandleRunSettled;
         }
 
         private void OnDisable()
@@ -122,11 +144,12 @@ namespace VanguardArena.Runtime.UI
             _gameManager.EventBus.TelemetryUpdated -= HandleTelemetryUpdated;
             _gameManager.EventBus.LevelUpChoicesReady -= HandleLevelUpChoices;
             _gameManager.EventBus.DamageDealt -= HandleDamageDealt;
+            _gameManager.EventBus.RunSettled -= HandleRunSettled;
         }
 
         private void Update()
         {
-            if (Input.GetKeyDown(KeyCode.F1))
+            if (Input.GetKeyDown(KeyCode.F1) && _gameManager.CurrentPhase != GamePhase.Title)
             {
                 ToggleTelemetryDrawer();
             }
@@ -156,20 +179,57 @@ namespace VanguardArena.Runtime.UI
 
         private void HandlePhaseChanged(GamePhase phase)
         {
-            bool inHangar = phase == GamePhase.Title;
-            if (_vitalsPanel != null) _vitalsPanel.SetActive(!inHangar);
-            if (_wavePanel != null) _wavePanel.SetActive(!inHangar);
-            if (_telemetryPill != null) _telemetryPill.SetActive(!inHangar);
-            if (inHangar && _telemetryDrawer != null)
+            bool inHub = phase == GamePhase.Title;
+            if (_vitalsPanel != null) _vitalsPanel.SetActive(!inHub);
+            if (_wavePanel != null) _wavePanel.SetActive(!inHub);
+            if (_skillBarPanel != null) _skillBarPanel.SetActive(!inHub);
+            if (_telemetryPill != null) _telemetryPill.SetActive(!inHub);
+
+            if (inHub)
             {
-                _telemetryExpanded = false;
-                _telemetryDrawer.SetActive(false);
+                if (_telemetryDrawer != null)
+                {
+                    _telemetryExpanded = false;
+                    _telemetryDrawer.SetActive(false);
+                }
+
+                if (_bossBarPanel != null) _bossBarPanel.SetActive(false);
+                if (_bannerPanel != null) _bannerPanel.SetActive(false);
             }
 
-            _titleModal.SetActive(inHangar);
+            _hub?.SetVisible(inHub);
             _levelUpModal.SetActive(phase == GamePhase.LevelUpDraft);
             _pauseModal.SetActive(phase == GamePhase.Paused);
-            _gameOverModal.SetActive(phase == GamePhase.GameOver);
+            _resultModal.SetActive(phase == GamePhase.Victory || phase == GamePhase.GameOver);
+            if (_reviveBtnObj != null) _reviveBtnObj.SetActive(phase == GamePhase.GameOver && _gameManager.CanUseSponsorRevive);
+        }
+
+        private void HandleRunSettled(RunSummaryReward reward)
+        {
+            _resultHeaderText.text = reward.Victory ? "STAGE VICTORY!" : "SQUAD DEFEATED";
+            _resultHeaderText.color = reward.Victory ? new Color(1.0f, 0.85f, 0.28f, 1f) : new Color(1.0f, 0.36f, 0.38f, 1f);
+
+            _sb.Clear();
+            _sb.Append("Gold Earned: +").Append(reward.GoldEarned)
+               .Append("    |    Gems Earned: +").Append(reward.GemsEarned)
+               .Append("\nCommander XP: +").Append(reward.CommanderXpEarned)
+               .Append("    |    Pass XP: +").Append(reward.PassXpEarned);
+            if (reward.LeveledUpCommander) _sb.Append("\nCOMMANDER LEVEL UP! (+15 Bonus Gems)");
+            _resultSummaryText.text = _sb.ToString();
+
+            if (reward.DroppedGear != null && _gameManager != null)
+            {
+                _resultGearIcon.sprite = _gameManager.Atlas.GetGearSprite(reward.DroppedGear.Slot, reward.DroppedGear.Rarity);
+                _resultGearIcon.enabled = true;
+                _resultGearText.text = $"LOOT DROP: [{reward.DroppedGear.Rarity}] {reward.DroppedGear.Name} ({LiveOpsHubController.FormatGearStat(reward.DroppedGear)})";
+                _resultGearText.color = LiveOpsHubController.GetRarityColor(reward.DroppedGear.Rarity);
+            }
+            else
+            {
+                _resultGearIcon.enabled = false;
+                _resultGearText.text = "Defeat 15+ enemies or clear the stage for guaranteed RPG Gear drops!";
+                _resultGearText.color = new Color(0.72f, 0.84f, 0.94f, 1f);
+            }
         }
 
         private void HandleDamageDealt(DamagePopupEvent evt)
@@ -183,6 +243,8 @@ namespace VanguardArena.Runtime.UI
 
         private void HandleHudUpdated(PlayerHudSnapshot snap)
         {
+            if (_gameManager.CurrentPhase == GamePhase.Title) return;
+
             float hp01 = snap.MaxHp > 0f ? Mathf.Clamp01(snap.Hp / snap.MaxHp) : 0f;
             _hpFill.fillAmount = hp01;
             int hpInt = Mathf.CeilToInt(snap.Hp);
@@ -208,7 +270,66 @@ namespace VanguardArena.Runtime.UI
                 _levelText.text = _sb.ToString();
             }
 
-            _dashFill.fillAmount = snap.DashCooldown01;
+            // Bottom-center 3-Skill Hotbar fills
+            _skillDashFill.fillAmount = snap.DashCooldown01;
+            _skillDashText.text = snap.DashCooldown01 >= 0.99f ? "BOOST\nREADY" : "BOOST\nWAIT";
+
+            _skillEFill.fillAmount = snap.SkillECooldown01;
+            int ePct = Mathf.FloorToInt(snap.SkillECooldown01 * 100f);
+            if (ePct != _lastSkillEPct)
+            {
+                _lastSkillEPct = ePct;
+                if (ePct >= 100)
+                {
+                    _skillEText.text = "AXIE [E]\nREADY!";
+                    _skillEText.color = new Color(0.42f, 1.0f, 0.72f, 1f);
+                }
+                else
+                {
+                    _sb.Clear();
+                    _sb.Append("AXIE [E]\n").Append(ePct).Append('%');
+                    _skillEText.text = _sb.ToString();
+                    _skillEText.color = Color.white;
+                }
+            }
+
+            _skillQFill.fillAmount = snap.Ultimate01;
+            int ultPct = Mathf.FloorToInt(snap.Ultimate01 * 100f);
+            if (ultPct != _lastUltPct)
+            {
+                _lastUltPct = ultPct;
+                _skillQFill.color = ultPct >= 100 ? new Color(1.0f, 0.82f, 0.16f, 1f) : new Color(0.66f, 0.32f, 0.98f, 1f);
+                if (ultPct >= 100)
+                {
+                    _skillQText.text = "ULT [Q]\nREADY!";
+                    _skillQText.color = new Color(1.0f, 0.94f, 0.40f, 1f);
+                }
+                else
+                {
+                    _sb.Clear();
+                    _sb.Append("ULT [Q]\n").Append(ultPct).Append('%');
+                    _skillQText.text = _sb.ToString();
+                    _skillQText.color = Color.white;
+                }
+            }
+
+            int hasteSec = Mathf.CeilToInt(snap.HasteRemaining);
+            int mightSec = Mathf.CeilToInt(snap.MightRemaining);
+            if (hasteSec != _lastHasteSec || mightSec != _lastMightSec)
+            {
+                _lastHasteSec = hasteSec;
+                _lastMightSec = mightSec;
+                bool anyBuff = hasteSec > 0 || mightSec > 0;
+                _buffBadgeObj.SetActive(anyBuff);
+                if (anyBuff)
+                {
+                    _sb.Clear();
+                    if (hasteSec > 0) _sb.Append("HASTE ").Append(hasteSec).Append("s");
+                    if (hasteSec > 0 && mightSec > 0) _sb.Append("  |  ");
+                    if (mightSec > 0) _sb.Append("MIGHT ").Append(mightSec).Append("s");
+                    _buffBadgeText.text = _sb.ToString();
+                }
+            }
 
             int waveSec = Mathf.CeilToInt(snap.WaveRemaining);
             if (waveSec != _lastWaveSec || !string.Equals(snap.WaveTitle, _lastWaveTitle, System.StringComparison.Ordinal))
@@ -220,22 +341,39 @@ namespace VanguardArena.Runtime.UI
                 _waveTitleText.text = _sb.ToString();
             }
 
-            if (snap.Kills != _lastKills || snap.Score != _lastScore)
+            if (snap.Kills != _lastKills || snap.Score != _lastScore || snap.ComboCount != _lastCombo)
             {
                 _lastKills = snap.Kills;
                 _lastScore = snap.Score;
+                _lastCombo = snap.ComboCount;
                 _sb.Clear();
                 _sb.Append("KILLS: ").Append(snap.Kills).Append("   |   SCORE: ").Append(snap.Score);
+                if (snap.ComboCount >= 2) _sb.Append("   |   ").Append(snap.ComboCount).Append("x COMBO");
                 _scoreText.text = _sb.ToString();
             }
 
-            if (_gameManager.CurrentPhase == GamePhase.GameOver)
+            if (!string.Equals(snap.StreakBanner, _lastBanner, System.StringComparison.Ordinal))
             {
-                _sb.Clear();
-                _sb.Append("Reached Wave ").Append(snap.WaveNumber)
-                   .Append("\nEnemy Tanks Destroyed: ").Append(snap.Kills)
-                   .Append("\nFinal Score: ").Append(snap.Score);
-                _gameOverSummaryText.text = _sb.ToString();
+                _lastBanner = snap.StreakBanner;
+                bool show = !string.IsNullOrEmpty(snap.StreakBanner);
+                _bannerPanel.SetActive(show);
+                if (show) _bannerText.text = snap.StreakBanner;
+            }
+
+            bool hasBoss = snap.BossMaxHp > 0f && snap.BossHp > 0f;
+            if (_bossBarPanel.activeSelf != hasBoss) _bossBarPanel.SetActive(hasBoss);
+            if (hasBoss)
+            {
+                _bossHpFill.fillAmount = Mathf.Clamp01(snap.BossHp / snap.BossMaxHp);
+                int bHp = Mathf.CeilToInt(snap.BossHp);
+                if (bHp != _lastBossHpInt || !string.Equals(snap.BossName, _lastBossName, System.StringComparison.Ordinal))
+                {
+                    _lastBossHpInt = bHp;
+                    _lastBossName = snap.BossName;
+                    _sb.Clear();
+                    _sb.Append(snap.BossName).Append("   (").Append(bHp).Append(" / ").Append(Mathf.CeilToInt(snap.BossMaxHp)).Append(')');
+                    _bossTitleText.text = _sb.ToString();
+                }
             }
         }
 
@@ -245,7 +383,7 @@ namespace VanguardArena.Runtime.UI
 
             _sb.Clear();
             _sb.Append(Mathf.RoundToInt(t.Fps)).Append(" FPS  |  ")
-               .Append(t.ActiveEnemies).Append(" Tanks  |  [F1] Dev");
+               .Append(t.ActiveEnemies).Append(" Units  |  [F1] Dev");
             _compactPillText.text = _sb.ToString();
 
             if (!_telemetryExpanded) return;
@@ -257,9 +395,9 @@ namespace VanguardArena.Runtime.UI
             _sb.Append("GC Alloc/Frame: ");
             AppendTenths(_sb, t.GcAllocKbPerFrame);
             _sb.Append(" KB\n");
-            _sb.Append("Active: ").Append(t.ActiveEnemies).Append(" Tank  |  ")
-               .Append(t.ActiveProjectiles).Append(" Shell  |  ")
-               .Append(t.ActiveXpGems).Append(" Drop\n");
+            _sb.Append("Active: ").Append(t.ActiveEnemies).Append(" Units  |  ")
+               .Append(t.ActiveProjectiles).Append(" Shots  |  ")
+               .Append(t.ActiveXpGems).Append(" Drops\n");
             _sb.Append("Pool Reuse: ");
             AppendTenths(_sb, t.PoolHitRatePercent);
             _sb.Append("%\n");
@@ -285,6 +423,12 @@ namespace VanguardArena.Runtime.UI
             {
                 _upgradeTitles[i].text = $"[{i + 1}] {choices[i].Title}";
                 _upgradeDescs[i].text = choices[i].Description;
+                if (_upgradeCardArt[i] != null && _gameManager != null)
+                {
+                    Sprite art = _gameManager.Atlas.GetUpgradeCard(choices[i].Type);
+                    _upgradeCardArt[i].sprite = art;
+                    _upgradeCardArt[i].enabled = art != null;
+                }
             }
         }
 
@@ -339,51 +483,121 @@ namespace VanguardArena.Runtime.UI
 
             BuildVitalsPanel(root);
             BuildWaveHeader(root);
+            BuildSkillHotbar(root);
+            BuildBossBar(root);
             BuildTelemetrySection(root);
-            BuildHangarTitleModal(root);
+
+            var hubGo = new GameObject("LiveOpsHubController");
+            hubGo.transform.SetParent(root, false);
+            _hub = hubGo.AddComponent<LiveOpsHubController>();
+            _hub.Initialize(root, _gameManager, _font, _whiteSprite);
+
             BuildLevelUpModal(root);
             BuildPauseModal(root);
-            BuildGameOverModal(root);
+            BuildResultModal(root);
         }
 
         private void BuildVitalsPanel(RectTransform root)
         {
             RectTransform panel = CreatePanel(root, "VitalsPanel", new Vector2(0f, 1f), new Vector2(0f, 1f),
-                new Vector2(18f, -16f), new Vector2(300f, 108f), new Color(0.05f, 0.08f, 0.14f, 0.86f));
+                new Vector2(18f, -16f), new Vector2(316f, 88f), new Color(0.05f, 0.08f, 0.14f, 0.88f));
             _vitalsPanel = panel.gameObject;
 
-            _hpFill = CreateBar(panel, "HpBar", new Vector2(12f, -14f), new Vector2(276f, 22f),
+            _hpFill = CreateBar(panel, "HpBar", new Vector2(12f, -12f), new Vector2(292f, 22f),
                 new Color(0.15f, 0.20f, 0.28f, 1f), new Color(0.92f, 0.25f, 0.32f, 1f));
             _hpText = CreateText(panel, "HpText", "HP 115 / 115", 13, TextAnchor.MiddleCenter, Color.white,
-                new Vector2(12f, -14f), new Vector2(276f, 22f), FontStyle.Bold);
+                new Vector2(12f, -12f), new Vector2(292f, 22f), FontStyle.Bold);
 
-            _xpFill = CreateBar(panel, "XpBar", new Vector2(12f, -44f), new Vector2(276f, 16f),
+            _xpFill = CreateBar(panel, "XpBar", new Vector2(12f, -40f), new Vector2(292f, 14f),
                 new Color(0.13f, 0.18f, 0.26f, 1f), new Color(0.18f, 0.86f, 0.56f, 1f));
             _levelText = CreateText(panel, "LevelText", "LV 1   XP 0/35", 12, TextAnchor.MiddleLeft, new Color(0.86f, 0.94f, 1f, 1f),
-                new Vector2(12f, -64f), new Vector2(210f, 18f), FontStyle.Bold);
+                new Vector2(12f, -58f), new Vector2(292f, 20f), FontStyle.Bold);
 
-            CreateText(panel, "DashLabel", "BOOST [SPACE]", 11, TextAnchor.MiddleLeft, new Color(0.54f, 0.86f, 1f, 1f),
-                new Vector2(12f, -84f), new Vector2(106f, 16f), FontStyle.Bold);
-            _dashFill = CreateBar(panel, "DashBar", new Vector2(120f, -87f), new Vector2(168f, 10f),
-                new Color(0.13f, 0.18f, 0.26f, 1f), new Color(0.24f, 0.78f, 0.98f, 1f));
+            RectTransform buffBadge = CreatePanel(panel, "BuffBadge", new Vector2(0f, 1f), new Vector2(0f, 1f),
+                new Vector2(0f, -94f), new Vector2(316f, 26f), new Color(0.22f, 0.14f, 0.04f, 0.92f));
+            _buffBadgeObj = buffBadge.gameObject;
+            _buffBadgeText = CreateText(buffBadge, "BuffTxt", "", 12, TextAnchor.MiddleCenter,
+                new Color(1.0f, 0.88f, 0.34f, 1f), Vector2.zero, new Vector2(316f, 26f), FontStyle.Bold);
+            _buffBadgeObj.SetActive(false);
         }
 
         private void BuildWaveHeader(RectTransform root)
         {
             RectTransform panel = CreatePanel(root, "WavePanel", new Vector2(0.5f, 1f), new Vector2(0.5f, 1f),
-                new Vector2(0f, -16f), new Vector2(410f, 64f), new Color(0.05f, 0.08f, 0.14f, 0.86f));
+                new Vector2(0f, -16f), new Vector2(460f, 64f), new Color(0.05f, 0.08f, 0.14f, 0.88f));
             panel.pivot = new Vector2(0.5f, 1f);
             _wavePanel = panel.gameObject;
 
-            _waveTitleText = CreateText(panel, "WaveTitle", "Wave 1 - Perimeter Probe (28s)", 16, TextAnchor.MiddleCenter,
-                Color.white, new Vector2(10f, -6f), new Vector2(390f, 26f), FontStyle.Bold);
+            _waveTitleText = CreateText(panel, "WaveTitle", "Wave 1 - Lunacia Breach (26s)", 16, TextAnchor.MiddleCenter,
+                Color.white, new Vector2(10f, -6f), new Vector2(440f, 26f), FontStyle.Bold);
             _scoreText = CreateText(panel, "ScoreText", "KILLS: 0   |   SCORE: 0", 13, TextAnchor.MiddleCenter,
-                new Color(1.0f, 0.86f, 0.38f, 1f), new Vector2(10f, -34f), new Vector2(390f, 22f), FontStyle.Bold);
+                new Color(1.0f, 0.86f, 0.38f, 1f), new Vector2(10f, -34f), new Vector2(440f, 22f), FontStyle.Bold);
+
+            RectTransform banner = CreatePanel(root, "StreakBanner", new Vector2(0.5f, 1f), new Vector2(0.5f, 1f),
+                new Vector2(0f, -88f), new Vector2(540f, 34f), new Color(0.56f, 0.14f, 0.18f, 0.92f));
+            banner.pivot = new Vector2(0.5f, 1f);
+            _bannerPanel = banner.gameObject;
+            _bannerText = CreateText(banner, "BannerText", "", 14, TextAnchor.MiddleCenter,
+                new Color(1.0f, 0.94f, 0.56f, 1f), Vector2.zero, new Vector2(540f, 34f), FontStyle.Bold);
+            _bannerPanel.SetActive(false);
+        }
+
+        private void BuildSkillHotbar(RectTransform root)
+        {
+            RectTransform bar = CreatePanel(root, "SkillHotbar", new Vector2(0.5f, 0f), new Vector2(0.5f, 0f),
+                new Vector2(0f, 16f), new Vector2(396f, 70f), new Color(0.05f, 0.08f, 0.14f, 0.90f));
+            bar.pivot = new Vector2(0.5f, 0f);
+            var barOut = bar.gameObject.AddComponent<Outline>();
+            barOut.effectColor = new Color(0.24f, 0.46f, 0.72f, 0.75f);
+            barOut.effectDistance = new Vector2(1.5f, -1.5f);
+            _skillBarPanel = bar.gameObject;
+
+            BuildSkillSlot(bar, "DashSlot", new Vector2(12f, -8f), new Color(0.18f, 0.68f, 0.92f, 1f),
+                "BOOST\nREADY", out _skillDashFill, out _skillDashText, null);
+
+            BuildSkillSlot(bar, "SkillESlot", new Vector2(140f, -8f), new Color(0.18f, 0.76f, 0.46f, 1f),
+                "AXIE [E]\nREADY!", out _skillEFill, out _skillEText, () => _gameManager.Player?.TryTriggerTacticalSkill());
+
+            BuildSkillSlot(bar, "UltQSlot", new Vector2(268f, -8f), new Color(0.66f, 0.32f, 0.98f, 1f),
+                "ULT [Q]\n40%", out _skillQFill, out _skillQText, () => _gameManager.Player?.TryTriggerUltimate());
+        }
+
+        private void BuildSkillSlot(RectTransform parent, string name, Vector2 pos, Color fillColor, string label, out Image fill, out Text txt, UnityEngine.Events.UnityAction onClick)
+        {
+            RectTransform slot = CreatePanel(parent, name, new Vector2(0f, 1f), new Vector2(0f, 1f),
+                pos, new Vector2(116f, 54f), new Color(0.11f, 0.15f, 0.24f, 1f));
+            if (onClick != null)
+            {
+                var btn = slot.gameObject.AddComponent<Button>();
+                btn.targetGraphic = slot.GetComponent<Image>();
+                btn.onClick.AddListener(onClick);
+            }
+
+            fill = CreateBar(slot, "Fill", new Vector2(4f, -42f), new Vector2(108f, 8f),
+                new Color(0.06f, 0.08f, 0.14f, 1f), fillColor);
+            txt = CreateText(slot, "Txt", label, 11, TextAnchor.MiddleCenter, Color.white,
+                new Vector2(4f, -4f), new Vector2(108f, 36f), FontStyle.Bold);
+        }
+
+        private void BuildBossBar(RectTransform root)
+        {
+            RectTransform panel = CreatePanel(root, "BossBarPanel", new Vector2(0.5f, 0f), new Vector2(0.5f, 0f),
+                new Vector2(0f, 96f), new Vector2(640f, 52f), new Color(0.09f, 0.04f, 0.08f, 0.92f));
+            panel.pivot = new Vector2(0.5f, 0f);
+            var outline = panel.gameObject.AddComponent<Outline>();
+            outline.effectColor = new Color(0.95f, 0.22f, 0.42f, 0.85f);
+            outline.effectDistance = new Vector2(1.5f, -1.5f);
+            _bossBarPanel = panel.gameObject;
+
+            _bossTitleText = CreateText(panel, "BossTitle", "CHIMERA BOSS", 13, TextAnchor.MiddleCenter,
+                new Color(1.0f, 0.84f, 0.88f, 1f), new Vector2(12f, -4f), new Vector2(616f, 20f), FontStyle.Bold);
+            _bossHpFill = CreateBar(panel, "BossHpBar", new Vector2(16f, -28f), new Vector2(608f, 16f),
+                new Color(0.20f, 0.08f, 0.12f, 1f), new Color(0.96f, 0.18f, 0.38f, 1f));
+            _bossBarPanel.SetActive(false);
         }
 
         private void BuildTelemetrySection(RectTransform root)
         {
-            // Compact unobtrusive pill by default (keeps battlefield wide open)
             RectTransform pill = CreatePanel(root, "TelemetryPill", new Vector2(1f, 1f), new Vector2(1f, 1f),
                 new Vector2(-18f, -16f), new Vector2(252f, 36f), new Color(0.05f, 0.09f, 0.15f, 0.88f));
             pill.pivot = new Vector2(1f, 1f);
@@ -392,12 +606,11 @@ namespace VanguardArena.Runtime.UI
             pillBtn.targetGraphic = pill.GetComponent<Image>();
             pillBtn.onClick.AddListener(ToggleTelemetryDrawer);
 
-            _compactPillText = CreateText(pill, "PillLabel", "60 FPS  |  0 Tanks  |  [F1] Dev", 12,
+            _compactPillText = CreateText(pill, "PillLabel", "60 FPS  |  0 Units  |  [F1] Dev", 12,
                 TextAnchor.MiddleCenter, new Color(0.45f, 0.90f, 1f, 1f), Vector2.zero, new Vector2(252f, 36f), FontStyle.Bold);
 
-            // Expandable Engineering Benchmark Drawer
             RectTransform drawer = CreatePanel(root, "TelemetryDrawer", new Vector2(1f, 1f), new Vector2(1f, 1f),
-                new Vector2(-18f, -58f), new Vector2(326f, 250f), new Color(0.05f, 0.08f, 0.14f, 0.92f));
+                new Vector2(-18f, -58f), new Vector2(326f, 286f), new Color(0.05f, 0.08f, 0.14f, 0.93f));
             drawer.pivot = new Vector2(1f, 1f);
             _telemetryDrawer = drawer.gameObject;
 
@@ -419,178 +632,64 @@ namespace VanguardArena.Runtime.UI
                 new Vector2(12f, -162f), new Vector2(148f, 32f), new Color(0.16f, 0.23f, 0.34f, 1f),
                 () => _gameManager.ToggleDebugOverlay());
 
-            CreateActionButton(drawer, "StressBtn", "+100 Tanks [T]",
+            CreateActionButton(drawer, "StressBtn", "+100 Mixed [T]",
                 new Vector2(166f, -162f), new Vector2(148f, 32f), new Color(0.60f, 0.20f, 0.25f, 1f),
                 () => _gameManager.SpawnStressBatch(100));
 
             _muteBtnText = CreateActionButton(drawer, "MuteBtn", "Audio: ON [M]",
-                new Vector2(12f, -202f), new Vector2(148f, 32f), new Color(0.15f, 0.22f, 0.30f, 1f),
+                new Vector2(12f, -200f), new Vector2(148f, 32f), new Color(0.15f, 0.22f, 0.30f, 1f),
                 () => _gameManager.ToggleAudioMute());
 
             CreateActionButton(drawer, "AimBtn", "Switch Aim [F]",
-                new Vector2(166f, -202f), new Vector2(148f, 32f), new Color(0.15f, 0.22f, 0.30f, 1f),
+                new Vector2(166f, -200f), new Vector2(148f, 32f), new Color(0.15f, 0.22f, 0.30f, 1f),
                 () => _gameManager.Player?.ToggleAimMode());
+
+            CreateActionButton(drawer, "BossBtn", "Spawn Chimera Boss [B]",
+                new Vector2(12f, -238f), new Vector2(302f, 32f), new Color(0.54f, 0.16f, 0.42f, 1f),
+                () => _gameManager.SpawnBossNow());
 
             _telemetryDrawer.SetActive(false);
         }
 
-        private void BuildHangarTitleModal(RectTransform root)
-        {
-            RectTransform modal = CreateCenterModal(root, "HangarModal", new Vector2(780f, 520f));
-            _titleModal = modal.gameObject;
-
-            CreateText(modal, "GameTitle", "VANGUARD TANK ARENA", 34, TextAnchor.MiddleCenter,
-                new Color(1.0f, 0.84f, 0.28f, 1f), new Vector2(20f, -18f), new Vector2(740f, 46f), FontStyle.Bold);
-            CreateText(modal, "Sub", "Select Your Tank & Battlefield  |  WASD Move · SPACE Boost · Auto/Mouse Aim [F] · Dev Profiler [F1]",
-                13, TextAnchor.MiddleCenter, new Color(0.76f, 0.86f, 0.96f, 1f),
-                new Vector2(20f, -64f), new Vector2(740f, 24f), FontStyle.Normal);
-
-            // 3 Real Tank Cards with live Bang Bang tank body + turret sprite previews!
-            TankVisualKind[] kinds = { TankVisualKind.Steel, TankVisualKind.FlyingWing, TankVisualKind.Po };
-            string[] names = { "STEEL (IRON)", "FLYING WING", "PANDA PO" };
-            string[] specs =
-            {
-                "Balanced · Plasma Cannon\nHP 115 | Armor 14 | Crit 20%",
-                "High Speed · Pierce Missiles\nHP 100 | Speed 7.9 | Pierce 2",
-                "Heavy Tank · Bamboo Buns\nHP 140 | Armor 24 | High DMG"
-            };
-
-            for (int i = 0; i < 3; i++)
-            {
-                int idx = i;
-                TankVisualKind kind = kinds[i];
-                float x = 26f + (i * 246f);
-                RectTransform card = CreatePanel(modal, $"TankCard_{i}", new Vector2(0f, 1f), new Vector2(0f, 1f),
-                    new Vector2(x, -104f), new Vector2(232f, 232f), CardIdle);
-                _tankCardBgs[i] = card.GetComponent<Image>();
-                var cardOutline = card.gameObject.AddComponent<Outline>();
-                cardOutline.effectColor = new Color(1.0f, 0.82f, 0.28f, 0.95f);
-                cardOutline.effectDistance = new Vector2(2f, -2f);
-                _tankCardOutlines[i] = cardOutline;
-
-                var btn = card.gameObject.AddComponent<Button>();
-                btn.targetGraphic = _tankCardBgs[i];
-                btn.onClick.AddListener(() =>
-                {
-                    _selectedTankIdx = idx;
-                    _gameManager.SelectPlayerTank(kind);
-                    RefreshHangarSelections();
-                });
-
-                // Real tank preview (Body + Turret layered cleanly)
-                BangBangAtlasLibrary.TankSpriteSet set = _gameManager != null ? _gameManager.Atlas.GetTank(kind) : null;
-                if (set != null && set.PreviewBody != null)
-                {
-                    var bodyImgGo = new GameObject("PreviewBody");
-                    bodyImgGo.transform.SetParent(card, false);
-                    var bRect = bodyImgGo.AddComponent<RectTransform>();
-                    bRect.anchorMin = new Vector2(0.5f, 1f);
-                    bRect.anchorMax = new Vector2(0.5f, 1f);
-                    bRect.pivot = new Vector2(0.5f, 0.5f);
-                    bRect.anchoredPosition = new Vector2(0f, -72f);
-                    bRect.sizeDelta = new Vector2(96f, 96f);
-                    var bImg = bodyImgGo.AddComponent<Image>();
-                    bImg.sprite = set.PreviewBody;
-                    bImg.preserveAspect = true;
-                    bImg.raycastTarget = false;
-
-                    if (set.PreviewTurret != null)
-                    {
-                        var tImgGo = new GameObject("PreviewTurret");
-                        tImgGo.transform.SetParent(card, false);
-                        var tRect = tImgGo.AddComponent<RectTransform>();
-                        tRect.anchorMin = new Vector2(0.5f, 1f);
-                        tRect.anchorMax = new Vector2(0.5f, 1f);
-                        tRect.pivot = new Vector2(0.5f, 0.5f);
-                        tRect.anchoredPosition = new Vector2(0f, -72f);
-                        tRect.sizeDelta = new Vector2(72f, 72f);
-                        var tImg = tImgGo.AddComponent<Image>();
-                        tImg.sprite = set.PreviewTurret;
-                        tImg.preserveAspect = true;
-                        tImg.raycastTarget = false;
-                    }
-                }
-
-                CreateText(card, "Name", names[i], 16, TextAnchor.MiddleCenter, Color.white,
-                    new Vector2(10f, -134f), new Vector2(212f, 26f), FontStyle.Bold);
-                CreateText(card, "Specs", specs[i], 12, TextAnchor.MiddleCenter, new Color(0.75f, 0.88f, 0.98f, 1f),
-                    new Vector2(10f, -162f), new Vector2(212f, 54f), FontStyle.Normal);
-            }
-
-            // 2 Battlefield Map Selector Buttons
-            CreateText(modal, "MapLabel", "BATTLEFIELD MAP", 12, TextAnchor.MiddleCenter,
-                new Color(0.60f, 0.82f, 0.96f, 1f), new Vector2(20f, -348f), new Vector2(740f, 22f), FontStyle.Bold);
-
-            string[] mapNames = { "FROZEN FORTRESS (ICE)", "JUNGLE RUINS (TEMPLE)" };
-            for (int m = 0; m < 2; m++)
-            {
-                int mapIdx = m;
-                float x = 140f + (m * 256f);
-                RectTransform mCard = CreatePanel(modal, $"MapBtn_{m}", new Vector2(0f, 1f), new Vector2(0f, 1f),
-                    new Vector2(x, -374f), new Vector2(244f, 44f), CardIdle);
-                _mapBtnBgs[m] = mCard.GetComponent<Image>();
-                var mapOutline = mCard.gameObject.AddComponent<Outline>();
-                mapOutline.effectColor = new Color(1.0f, 0.82f, 0.28f, 0.95f);
-                mapOutline.effectDistance = new Vector2(2f, -2f);
-                _mapBtnOutlines[m] = mapOutline;
-                var btn = mCard.gameObject.AddComponent<Button>();
-                btn.targetGraphic = _mapBtnBgs[m];
-                btn.onClick.AddListener(() =>
-                {
-                    _selectedMapIdx = mapIdx;
-                    _gameManager.SelectBattlefieldMap(mapIdx);
-                    RefreshHangarSelections();
-                });
-
-                CreateText(mCard, "Label", mapNames[m], 13, TextAnchor.MiddleCenter, Color.white,
-                    Vector2.zero, new Vector2(244f, 44f), FontStyle.Bold);
-            }
-
-            CreateActionButton(modal, "StartBtn", "DEPLOY TANK  [ENTER]",
-                new Vector2(250f, -440f), new Vector2(280f, 56f), new Color(0.88f, 0.42f, 0.12f, 1f),
-                () => _gameManager.StartRun(), 18);
-        }
-
-        private void RefreshHangarSelections()
-        {
-            for (int i = 0; i < _tankCardBgs.Length; i++)
-            {
-                bool active = i == _selectedTankIdx;
-                if (_tankCardBgs[i] != null) _tankCardBgs[i].color = active ? CardSelected : CardIdle;
-                if (_tankCardOutlines[i] != null) _tankCardOutlines[i].enabled = active;
-            }
-
-            for (int m = 0; m < _mapBtnBgs.Length; m++)
-            {
-                bool active = m == _selectedMapIdx;
-                if (_mapBtnBgs[m] != null) _mapBtnBgs[m].color = active ? CardSelected : CardIdle;
-                if (_mapBtnOutlines[m] != null) _mapBtnOutlines[m].enabled = active;
-            }
-        }
-
         private void BuildLevelUpModal(RectTransform root)
         {
-            RectTransform modal = CreateCenterModal(root, "LevelUpModal", new Vector2(680f, 300f));
+            RectTransform modal = CreateCenterModal(root, "LevelUpModal", new Vector2(736f, 380f));
             _levelUpModal = modal.gameObject;
 
-            CreateText(modal, "LvHeader", "TANK LEVEL UP — CHOOSE UPGRADE", 22, TextAnchor.MiddleCenter,
-                new Color(1.0f, 0.85f, 0.30f, 1f), new Vector2(20f, -20f), new Vector2(640f, 36f), FontStyle.Bold);
+            CreateText(modal, "LvHeader", "SQUAD LEVEL UP — CHOOSE AXIE / TANK MODULE", 21, TextAnchor.MiddleCenter,
+                new Color(1.0f, 0.85f, 0.30f, 1f), new Vector2(20f, -18f), new Vector2(696f, 34f), FontStyle.Bold);
 
             for (int i = 0; i < 3; i++)
             {
                 int idx = i;
-                float x = 24f + (i * 216f);
+                float x = 24f + (i * 234f);
                 RectTransform card = CreatePanel(modal, $"UpgradeCard_{i}", new Vector2(0f, 1f), new Vector2(0f, 1f),
-                    new Vector2(x, -76f), new Vector2(200f, 192f), new Color(0.11f, 0.16f, 0.25f, 1f));
+                    new Vector2(x, -66f), new Vector2(220f, 290f), new Color(0.11f, 0.16f, 0.25f, 1f));
+                var outline = card.gameObject.AddComponent<Outline>();
+                outline.effectColor = new Color(0.32f, 0.72f, 0.96f, 0.65f);
+                outline.effectDistance = new Vector2(1.5f, -1.5f);
 
                 var btn = card.gameObject.AddComponent<Button>();
                 btn.targetGraphic = card.GetComponent<Image>();
                 btn.onClick.AddListener(() => _gameManager.SelectUpgrade(idx));
 
-                _upgradeTitles[i] = CreateText(card, "Title", $"[{i + 1}] Upgrade", 15, TextAnchor.MiddleCenter,
-                    Color.white, new Vector2(10f, -24f), new Vector2(180f, 44f), FontStyle.Bold);
-                _upgradeDescs[i] = CreateText(card, "Desc", "Bonus description", 13, TextAnchor.MiddleCenter,
-                    new Color(0.70f, 0.88f, 0.98f, 1f), new Vector2(12f, -84f), new Vector2(176f, 74f), FontStyle.Normal);
+                var artGo = new GameObject("SkillCardArt");
+                artGo.transform.SetParent(card, false);
+                var artRect = artGo.AddComponent<RectTransform>();
+                artRect.anchorMin = new Vector2(0.5f, 1f);
+                artRect.anchorMax = new Vector2(0.5f, 1f);
+                artRect.pivot = new Vector2(0.5f, 0.5f);
+                artRect.anchoredPosition = new Vector2(0f, -76f);
+                artRect.sizeDelta = new Vector2(118f, 118f);
+                var artImg = artGo.AddComponent<Image>();
+                artImg.preserveAspect = true;
+                artImg.raycastTarget = false;
+                _upgradeCardArt[i] = artImg;
+
+                _upgradeTitles[i] = CreateText(card, "Title", $"[{i + 1}] Upgrade", 14, TextAnchor.MiddleCenter,
+                    Color.white, new Vector2(10f, -148f), new Vector2(200f, 38f), FontStyle.Bold);
+                _upgradeDescs[i] = CreateText(card, "Desc", "Bonus description", 12, TextAnchor.MiddleCenter,
+                    new Color(0.72f, 0.89f, 0.98f, 1f), new Vector2(12f, -194f), new Vector2(196f, 76f), FontStyle.Normal);
             }
 
             _levelUpModal.SetActive(false);
@@ -607,41 +706,69 @@ namespace VanguardArena.Runtime.UI
             CreateActionButton(modal, "ResumeBtn", "RESUME [ESC]",
                 new Vector2(85f, -86f), new Vector2(230f, 42f), new Color(0.12f, 0.56f, 0.78f, 1f),
                 () => _gameManager.TogglePause(), 15);
-            CreateActionButton(modal, "RestartPauseBtn", "RESTART BATTLE",
+            CreateActionButton(modal, "RestartPauseBtn", "RESTART MISSION",
                 new Vector2(85f, -138f), new Vector2(230f, 40f), new Color(0.24f, 0.30f, 0.40f, 1f),
                 () => _gameManager.RestartRun(), 14);
-            CreateActionButton(modal, "HangarPauseBtn", "CHANGE TANK / MAP",
-                new Vector2(85f, -188f), new Vector2(230f, 40f), new Color(0.32f, 0.24f, 0.20f, 1f),
+            CreateActionButton(modal, "HubPauseBtn", "RETURN TO HUB & BAG",
+                new Vector2(85f, -188f), new Vector2(230f, 40f), new Color(0.36f, 0.24f, 0.18f, 1f),
                 () => _gameManager.ReturnToHangar(), 14);
 
             _pauseModal.SetActive(false);
         }
 
-        private void BuildGameOverModal(RectTransform root)
+        private void BuildResultModal(RectTransform root)
         {
-            RectTransform modal = CreateCenterModal(root, "GameOverModal", new Vector2(460f, 300f));
-            _gameOverModal = modal.gameObject;
+            RectTransform modal = CreateCenterModal(root, "ResultModal", new Vector2(560f, 396f));
+            var outl = modal.gameObject.AddComponent<Outline>();
+            outl.effectColor = new Color(1.0f, 0.82f, 0.28f, 0.8f);
+            outl.effectDistance = new Vector2(2f, -2f);
+            _resultModal = modal.gameObject;
 
-            CreateText(modal, "GoHeader", "TANK DESTROYED", 26, TextAnchor.MiddleCenter,
-                new Color(1f, 0.36f, 0.38f, 1f), new Vector2(20f, -22f), new Vector2(420f, 40f), FontStyle.Bold);
+            _resultHeaderText = CreateText(modal, "ResHeader", "STAGE VICTORY!", 28, TextAnchor.MiddleCenter,
+                new Color(1.0f, 0.85f, 0.28f, 1f), new Vector2(20f, -20f), new Vector2(520f, 40f), FontStyle.Bold);
 
-            _gameOverSummaryText = CreateText(modal, "GoSummary", "", 16, TextAnchor.MiddleCenter,
-                new Color(0.92f, 0.95f, 0.98f, 1f), new Vector2(30f, -76f), new Vector2(400f, 92f), FontStyle.Normal);
+            _resultSummaryText = CreateText(modal, "ResSummary", "", 15, TextAnchor.MiddleCenter,
+                new Color(0.92f, 0.96f, 1f, 1f), new Vector2(24f, -70f), new Vector2(512f, 80f), FontStyle.Bold);
+
+            RectTransform lootStrip = CreatePanel(modal, "LootStrip", new Vector2(0f, 1f), new Vector2(0f, 1f),
+                new Vector2(28f, -162f), new Vector2(504f, 78f), new Color(0.10f, 0.14f, 0.22f, 1f));
+            var iconGo = new GameObject("GearIcon");
+            iconGo.transform.SetParent(lootStrip, false);
+            var ir = iconGo.AddComponent<RectTransform>();
+            ir.anchorMin = new Vector2(0f, 1f);
+            ir.anchorMax = new Vector2(0f, 1f);
+            ir.pivot = new Vector2(0f, 1f);
+            ir.anchoredPosition = new Vector2(12f, -9f);
+            ir.sizeDelta = new Vector2(60f, 60f);
+            _resultGearIcon = iconGo.AddComponent<Image>();
+            _resultGearIcon.preserveAspect = true;
+            _resultGearIcon.enabled = false;
+            _resultGearText = CreateText(lootStrip, "GearTxt", "", 13, TextAnchor.MiddleLeft, Color.white,
+                new Vector2(84f, -8f), new Vector2(406f, 62f), FontStyle.Bold);
+
+            RectTransform revivePanel = CreatePanel(modal, "SponsorReviveBtn", new Vector2(0f, 1f), new Vector2(0f, 1f),
+                new Vector2(110f, -256f), new Vector2(340f, 44f), new Color(0.14f, 0.58f, 0.34f, 1f));
+            var revBtn = revivePanel.gameObject.AddComponent<Button>();
+            revBtn.targetGraphic = revivePanel.GetComponent<Image>();
+            revBtn.onClick.AddListener(() => _gameManager.UseSponsorRevive());
+            CreateText(revivePanel, "Lbl", "FREE SPONSOR REVIVE (100% HP + SHIELD)", 13, TextAnchor.MiddleCenter, Color.white,
+                Vector2.zero, new Vector2(340f, 44f), FontStyle.Bold);
+            _reviveBtnObj = revivePanel.gameObject;
 
             CreateActionButton(modal, "RetryBtn", "DEPLOY AGAIN",
-                new Vector2(40f, -196f), new Vector2(180f, 48f), new Color(0.88f, 0.42f, 0.12f, 1f),
+                new Vector2(54f, -318f), new Vector2(214f, 48f), new Color(0.88f, 0.42f, 0.12f, 1f),
                 () => _gameManager.RestartRun(), 15);
-            CreateActionButton(modal, "ChangeTankBtn", "HANGAR",
-                new Vector2(240f, -196f), new Vector2(180f, 48f), new Color(0.22f, 0.30f, 0.42f, 1f),
-                () => _gameManager.ReturnToHangar(), 15);
+            CreateActionButton(modal, "HubBtn", "HUB (INVENTORY / SHOP)",
+                new Vector2(292f, -318f), new Vector2(214f, 48f), new Color(0.18f, 0.36f, 0.58f, 1f),
+                () => _gameManager.ReturnToHangar(), 13);
 
-            _gameOverModal.SetActive(false);
+            _resultModal.SetActive(false);
         }
 
         private RectTransform CreateCenterModal(RectTransform root, string name, Vector2 size)
         {
             RectTransform rect = CreatePanel(root, name, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
-                Vector2.zero, size, new Color(0.05f, 0.08f, 0.14f, 0.94f));
+                Vector2.zero, size, new Color(0.05f, 0.08f, 0.14f, 0.95f));
             rect.pivot = new Vector2(0.5f, 0.5f);
             return rect;
         }
