@@ -1,0 +1,134 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 0}
+  m_Name: WaveConfig
+  m_EditorClassIdentifier: VanguardArena.Runtime:VanguardArena.Runtime.Data:WaveConfigSO
+  Document:
+    SchemaVersion: 1
+    Archetypes:
+    - Id: swarmer
+      DisplayName: Swarmer
+      MaxHp: 32
+      MoveSpeed: 3.5
+      ContactDamage: 7
+      Armor: 0
+      Radius: 0.4
+      XpReward: 10
+      ScoreReward: 25
+      Shape: 0
+      ColorHex: '#FF5A5F'
+    - Id: stalker
+      DisplayName: Stalker
+      MaxHp: 52
+      MoveSpeed: 4.6
+      ContactDamage: 11
+      Armor: 8
+      Radius: 0.44
+      XpReward: 16
+      ScoreReward: 45
+      Shape: 1
+      ColorHex: '#FF9F1C'
+    - Id: brute
+      DisplayName: Armored Brute
+      MaxHp: 150
+      MoveSpeed: 2.3
+      ContactDamage: 18
+      Armor: 35
+      Radius: 0.62
+      XpReward: 35
+      ScoreReward: 90
+      Shape: 2
+      ColorHex: '#B565FF'
+    - Id: boss
+      DisplayName: Dreadnought Boss
+      MaxHp: 680
+      MoveSpeed: 2.6
+      ContactDamage: 26
+      Armor: 45
+      Radius: 0.95
+      XpReward: 140
+      ScoreReward: 500
+      Shape: 3
+      ColorHex: '#FF2E93'
+    Waves:
+    - WaveNumber: 1
+      Title: Wave 1 - Perimeter Probe
+      DurationSeconds: 28
+      HpMultiplier: 1
+      SpeedMultiplier: 1
+      Groups:
+      - ArchetypeId: swarmer
+        Count: 32
+        SpawnInterval: 0.72
+        StartDelay: 0.5
+      - ArchetypeId: stalker
+        Count: 6
+        SpawnInterval: 2.8
+        StartDelay: 10
+    - WaveNumber: 2
+      Title: Wave 2 - Flank Pressure
+      DurationSeconds: 34
+      HpMultiplier: 1.18
+      SpeedMultiplier: 1.06
+      Groups:
+      - ArchetypeId: swarmer
+        Count: 50
+        SpawnInterval: 0.52
+        StartDelay: 0.4
+      - ArchetypeId: stalker
+        Count: 16
+        SpawnInterval: 1.6
+        StartDelay: 5
+      - ArchetypeId: brute
+        Count: 5
+        SpawnInterval: 5
+        StartDelay: 9
+    - WaveNumber: 3
+      Title: Wave 3 - Armored Siege
+      DurationSeconds: 40
+      HpMultiplier: 1.38
+      SpeedMultiplier: 1.12
+      Groups:
+      - ArchetypeId: swarmer
+        Count: 75
+        SpawnInterval: 0.4
+        StartDelay: 0.3
+      - ArchetypeId: stalker
+        Count: 24
+        SpawnInterval: 1.25
+        StartDelay: 4
+      - ArchetypeId: brute
+        Count: 12
+        SpawnInterval: 2.8
+        StartDelay: 6
+    - WaveNumber: 4
+      Title: Wave 4 - Dreadnought Assault
+      DurationSeconds: 45
+      HpMultiplier: 1.6
+      SpeedMultiplier: 1.18
+      Groups:
+      - ArchetypeId: boss
+        Count: 1
+        SpawnInterval: 1
+        StartDelay: 2
+      - ArchetypeId: swarmer
+        Count: 95
+        SpawnInterval: 0.34
+        StartDelay: 0.5
+      - ArchetypeId: stalker
+        Count: 30
+        SpawnInterval: 1.1
+        StartDelay: 5
+      - ArchetypeId: brute
+        Count: 14
+        SpawnInterval: 2.5
+        StartDelay: 8

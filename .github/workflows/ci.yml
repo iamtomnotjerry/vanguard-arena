@@ -1,0 +1,25 @@
+name: Core C# Tests & Zero-GC Benchmarks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  core-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Restore dependencies
+        run: dotnet restore tests/VanguardArena.Core.Tests/VanguardArena.Core.Tests.csproj
+
+      - name: Run NUnit tests & zero-allocation benchmarks (Release)
+        run: dotnet test tests/VanguardArena.Core.Tests/VanguardArena.Core.Tests.csproj -c Release --no-restore --logger "console;verbosity=detailed"
