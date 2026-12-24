@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Vanguard Arena — Unity 6 LTS / C# Interactive Systems Demo</title>
+  <style>
+    :root {
+      --bg: #080c14;
+      --panel: #0f1726;
+      --border: #1e2d45;
+      --accent: #38bdf8;
+      --text: #e6f0fb;
+      --muted: #8ea4be;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+    header {
+      height: 44px;
+      padding: 0 18px;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 13px;
+      flex-shrink: 0;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+    }
+    .badge {
+      padding: 2px 8px;
+      border-radius: 4px;
+      font-size: 11px;
+      font-weight: 600;
+      background: rgba(56, 189, 248, 0.14);
+      color: var(--accent);
+      border: 1px solid rgba(56, 189, 248, 0.3);
+    }
+    .links {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+    .links a, .links button {
+      color: var(--muted);
+      text-decoration: none;
+      background: transparent;
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      padding: 4px 10px;
+      font-size: 12px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .links a:hover, .links button:hover {
+      color: var(--text);
+      border-color: var(--accent);
+    }
+    main {
+      position: relative;
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 10px;
+    }
+    #unity-canvas {
+      width: min(100%, calc((100vh - 64px) * 16 / 9));
+      height: min(100%, calc((100vw - 20px) * 9 / 16));
+      max-width: 1600px;
+      max-height: 900px;
+      background: #090d16;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      outline: none;
+      display: block;
+    }
+    #loading-overlay {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      background: rgba(8, 12, 20, 0.94);
+      z-index: 10;
+    }
+    .loader-title {
+      font-size: 22px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      color: var(--accent);
+    }
+    .loader-sub {
+      font-size: 13px;
+      color: var(--muted);
+    }
+    .bar-track {
+      width: 320px;
+      height: 8px;
+      background: #172235;
+      border-radius: 99px;
+      overflow: hidden;
+    }
+    #bar-fill {
+      width: 0%;
+      height: 100%;
+      background: linear-gradient(90deg, #0ea5e9, #38bdf8);
+      transition: width 0.12s linear;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <span>VANGUARD ARENA</span>
+      <span class="badge">Unity 6 LTS · C# · Zero-GC Core</span>
+    </div>
+    <div class="links">
+      <a href="https://github.com/iamtomnotjerry/vanguard-arena" target="_blank" rel="noopener">Source Code (GitHub)</a>
+      <button id="fullscreen-btn" type="button">Fullscreen</button>
+    </div>
+  </header>
+  <main>
+    <canvas id="unity-canvas" tabindex="1"></canvas>
+    <div id="loading-overlay">
+      <div class="loader-title">VANGUARD ARENA</div>
+      <div class="loader-sub">Loading Unity 6 LTS WebGL Runtime...</div>
+      <div class="bar-track"><div id="bar-fill"></div></div>
+      <div class="loader-sub" id="load-pct">0%</div>
+    </div>
+  </main>
+
+  <script src="Build/WebGL.loader.js"></script>
+  <script>
+    const canvas = document.querySelector("#unity-canvas");
+    const overlay = document.querySelector("#loading-overlay");
+    const barFill = document.querySelector("#bar-fill");
+    const loadPct = document.querySelector("#load-pct");
+
+    const config = {
+      dataUrl: "Build/WebGL.data",
+      frameworkUrl: "Build/WebGL.framework.js",
+      codeUrl: "Build/WebGL.wasm",
+      streamingAssetsUrl: "StreamingAssets",
+      companyName: "NguyenDinhBao",
+      productName: "Vanguard Arena",
+      productVersion: "1.0"
+    };
+
+    createUnityInstance(canvas, config, (progress) => {
+      const pct = Math.round(progress * 100);
+      barFill.style.width = pct + "%";
+      loadPct.textContent = pct + "%";
+    }).then((unityInstance) => {
+      overlay.style.display = "none";
+      canvas.focus();
+      document.querySelector("#fullscreen-btn").addEventListener("click", () => {
+        unityInstance.SetFullscreen(1);
+      });
+    }).catch((err) => {
+      loadPct.textContent = "Failed to initialize WebGL: " + err;
+    });
+  </script>
+</body>
+</html>
